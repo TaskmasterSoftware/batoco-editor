@@ -1,5 +1,7 @@
 import { loadCatalog, convertProgram, downloadBase64, downloadText } from "./api.js";
 import { createLanguage } from "./language.js";
+import { getReferenceDocument } from "./reference-documents.js";
+import { decodeBuildBytes, findRunAdapter } from "./emulator-adapters.js";
 
 const $ = selector => document.querySelector(selector);
 const source = $("#source");
@@ -13,11 +15,19 @@ const machineSelect = $("#machineSelect");
 const formatSelect = $("#formatSelect");
 const filenameInput = $("#filename");
 const convertButton = $("#convertButton");
+const runButton = $("#runButton");
+const romInput = $("#romInput");
 const diagnostics = $("#diagnostics");
 const outputTitle = $("#outputTitle");
 const outputIndicator = $("#outputIndicator");
 const editorLoading = $("#editorLoading");
 const fileInput = $("#fileInput");
+const wrapSelectionButton = $("#wrapSelectionButton");
+const wrapDialog = $("#wrapDialog");
+const wrapMachineOptions = $("#wrapMachineOptions");
+const wrapApplyButton = $("#wrapApply");
+const emulatorDialog = $("#emulatorDialog");
+const emulatorHost = $("#emulatorHost");
 const STORAGE_KEY = `batoco-editor-draft-v1:${location.pathname.replace(/[^/]*$/, "")}`;
 const MAX_SOURCE_BYTES = 65536;
 
@@ -32,9 +42,21 @@ let referenceMode = "keywords";
 let draftStored = false;
 let completionState = null;
 let completionDismissed = false;
+let selectedRomBytes = null;
+let emulatorInstance = null;
+let pendingWrapRange = null;
 
 function selectedFormat() {
   return formatSelect.value;
+}
+
+function selectedRunAdapter() {
+  return findRunAdapter(machine, selectedFormat());
+}
+
+function updateBuildControls() {
+  convertButton.disabled = !machine || !machine.formats?.length || isBusy;
+  runButton.disabled = !selectedRunAdapter() || isBusy;
 }
 
 function currentMachine() {
@@ -78,6 +100,7 @@ function updateStatus() {
   $("#byteStatus").textContent = `${bytesLength(text).toLocaleString()} / ${(catalog?.maxSourceBytes || MAX_SOURCE_BYTES).toLocaleString()} bytes`;
   $("#statusMachine").textContent = machine ? `${machine.family} / ${machine.name}` : "Catalog unavailable";
   $("#machineContext").textContent = machine ? machine.name : "Catalog unavailable";
+  wrapSelectionButton.disabled = source.disabled || source.selectionStart === source.selectionEnd;
 }
 
 function syncEditor() {
@@ -183,6 +206,8 @@ function storeDraft() {
       source: source.value,
       format: formatSelect.value,
       tapeName: $("#tapeName").value,
+      diskName: $("#diskName").value,
+      commodoreSwapCase: $("#commodoreCaseToggle").checked,
       labels: $("#labelsToggle").checked,
       updated: new Date().toISOString()
     }));
@@ -221,6 +246,136 @@ function showToast(message) {
   region.append(toast);
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => toast.remove(), 3400);
+}
+
+function selectedLineRange(text, selectionStart, selectionEnd) {
+  if (selectionStart === selectionEnd) return null;
+  const start = text.lastIndexOf("\n", selectionStart - 1) + 1;
+  let end;
+  if (selectionEnd > 0 && text[selectionEnd - 1] === "\n") {
+    end = selectionEnd;
+  } else {
+    const nextLine = text.indexOf("\n", selectionEnd);
+    end = nextLine === -1 ? text.length : nextLine + 1;
+  }
+  const selectedText = text.slice(start, end);
+  const lineCount = selectedText.split("\n").length - Number(selectedText.endsWith("\n"));
+  return {
+    start,
+    end,
+    selectedText,
+    firstLine: text.slice(0, start).split("\n").length,
+    lineCount
+  };
+}
+
+function machineDirectiveSelectionError(text, start, end) {
+  const directivePattern = /^\s*#!(machine|machine-not|machine-sub-type|machine-not-sub-type|end-machine):/i;
+  let insideBlock = false;
+  let lineStart = 0;
+  for (const line of text.split("\n")) {
+    const match = line.match(directivePattern);
+    if (match) {
+      const kind = match[1].toLowerCase();
+      if (lineStart >= start && lineStart < end) {
+        return "The selection includes an existing machine directive. Select BASIC lines inside or outside the block instead.";
+      }
+      if (lineStart < start) {
+        if (kind === "end-machine") {
+          if (!insideBlock) return "An earlier #!end-machine: has no matching machine block.";
+          insideBlock = false;
+        } else {
+          if (insideBlock) return "An earlier machine block is nested. BATOCO blocks cannot be nested.";
+          insideBlock = true;
+        }
+      }
+    }
+    lineStart += line.length + 1;
+    if (lineStart >= end) break;
+  }
+  if (insideBlock) return "The selection is already inside a machine block. BATOCO blocks cannot be nested.";
+  return null;
+}
+
+function openMachineWrapDialog() {
+  if (!catalog || source.selectionStart === source.selectionEnd) {
+    showToast("Select one or more BASIC lines first.");
+    return;
+  }
+  const range = selectedLineRange(source.value, source.selectionStart, source.selectionEnd);
+  if (!range || !range.selectedText.trim()) {
+    showToast("Select at least one non-empty BASIC line.");
+    return;
+  }
+  const conditionalError = machineDirectiveSelectionError(source.value, range.start, range.end);
+  if (conditionalError) {
+    showToast(conditionalError);
+    return;
+  }
+  pendingWrapRange = range;
+  const lastLine = range.firstLine + range.lineCount - 1;
+  const expanded = range.start !== source.selectionStart || range.end !== source.selectionEnd;
+  $("#wrapLineSummary").textContent = expanded
+    ? `Lines ${range.firstLine}–${lastLine} will be wrapped. The selection expands to whole lines so the directives stay on their own lines.`
+    : `Lines ${range.firstLine}–${lastLine} will be wrapped.`;
+
+  wrapMachineOptions.replaceChildren(...catalog.machines.map((item, index) => {
+    const label = document.createElement("label");
+    label.className = "wrap-machine-option";
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.name = "wrapMachine";
+    checkbox.value = item.id;
+    checkbox.checked = item.id === machine?.id;
+    checkbox.id = `wrap-machine-${index}`;
+    const name = document.createElement("span");
+    name.textContent = `${item.name} · ${item.id}`;
+    label.htmlFor = checkbox.id;
+    label.append(checkbox, name);
+    return label;
+  }));
+  updateWrapApplyButton();
+  wrapDialog.showModal();
+}
+
+function updateWrapApplyButton() {
+  wrapApplyButton.disabled = !wrapMachineOptions.querySelector("input:checked");
+}
+
+function applyMachineWrap() {
+  const range = pendingWrapRange;
+  const machineIds = [...wrapMachineOptions.querySelectorAll("input:checked")].map(input => input.value);
+  if (!range || !machineIds.length) return;
+  if (source.value.slice(range.start, range.end) !== range.selectedText) {
+    showToast("The source changed. Select the lines again before wrapping them.");
+    pendingWrapRange = null;
+    wrapDialog.close();
+    return;
+  }
+
+  const suffix = source.value.slice(range.end);
+  const wrappedText = `#!machine:${machineIds.join(",")}\n${range.selectedText}`
+    + `${range.selectedText.endsWith("\n") ? "" : "\n"}#!end-machine:${suffix ? "\n" : ""}`;
+  const updatedSource = source.value.slice(0, range.start) + wrappedText + suffix;
+  if (bytesLength(updatedSource) > (catalog.maxSourceBytes || MAX_SOURCE_BYTES)) {
+    showToast("The machine directives would exceed the editor's source-size limit.");
+    return;
+  }
+  const cursor = range.start + wrappedText.length;
+  pendingWrapRange = null;
+  wrapDialog.close();
+  source.focus();
+  source.setSelectionRange(range.start, range.end);
+  const inserted = document.execCommand("insertText", false, wrappedText);
+  if (!inserted) {
+    source.setRangeText(wrappedText, range.start, range.end, "end");
+    source.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  source.setSelectionRange(cursor, cursor);
+  completionDismissed = false;
+  hideCompletions();
+  updateStatus();
+  showToast(`Wrapped lines for ${machineIds.length} ${machineIds.length === 1 ? "machine" : "machines"}.`);
 }
 
 function resetOutput() {
@@ -305,6 +460,76 @@ function selectReference(mode) {
   drawReference();
 }
 
+function renderMachineDocument(container) {
+  const documentData = getReferenceDocument(machine?.id);
+  container.replaceChildren();
+  if (!documentData) {
+    const empty = document.createElement("p");
+    empty.className = "reference-empty";
+    empty.textContent = machine ? "No editor notes are available for this computer." : "Select a computer to view its notes.";
+    container.append(empty);
+    return documentData;
+  }
+  documentData.sections.forEach(section => {
+    const article = document.createElement("section");
+    article.className = "machine-note-section";
+    const heading = document.createElement("h3");
+    heading.textContent = section.heading;
+    article.append(heading);
+    section.paragraphs.forEach(text => {
+      const paragraph = document.createElement("p");
+      paragraph.textContent = text;
+      article.append(paragraph);
+    });
+    container.append(article);
+  });
+  if (documentData.manual) {
+    const manual = documentData.manual;
+    const section = document.createElement("section");
+    section.className = "machine-note-section machine-manual-links";
+    const heading = document.createElement("h3");
+    heading.textContent = "Redistribution-cleared manual";
+    const paragraph = document.createElement("p");
+    paragraph.textContent = manual.rights;
+    const manualLink = document.createElement("a");
+    manualLink.href = manual.href;
+    manualLink.target = "_blank";
+    manualLink.rel = "noopener noreferrer";
+    manualLink.textContent = manual.label;
+    const sourceLink = document.createElement("a");
+    sourceLink.href = manual.source;
+    sourceLink.target = "_blank";
+    sourceLink.rel = "noopener noreferrer";
+    sourceLink.textContent = "View source and permission notice";
+    section.append(heading, paragraph, manualLink, sourceLink);
+    container.append(section);
+  }
+  return documentData;
+}
+
+function updateMachineReference() {
+  const paneTitle = $("#machineReferenceTitle");
+  const paneSummary = $("#machineReferenceSummary");
+  const paneContent = $("#machineReferenceContent");
+  const helpTitle = $("#helpMachineName");
+  const helpContent = $("#helpDialogContent");
+  const paneDoc = renderMachineDocument(paneContent);
+  const helpDoc = renderMachineDocument(helpContent);
+  paneTitle.textContent = paneDoc?.title || "Machine notes";
+  paneSummary.textContent = paneDoc?.summary || "Notes are unavailable for the selected computer.";
+  helpTitle.textContent = machine?.name || "the selected computer";
+  $("#helpDialogTitle").textContent = helpDoc?.title || "Machine reference";
+}
+
+function setMachineReferenceVisible(visible) {
+  const toggle = $("#machineReferenceToggle");
+  const pane = $("#machineReferencePane");
+  pane.hidden = !visible;
+  $(".source-workspace").classList.toggle("with-machine-reference", visible);
+  toggle.setAttribute("aria-expanded", String(visible));
+  toggle.textContent = visible ? "Hide machine notes" : "Show machine notes";
+}
+
 function fillFormats(selected) {
   const formats = machine?.formats || [];
   formatSelect.replaceChildren();
@@ -316,6 +541,17 @@ function fillFormats(selected) {
   });
   if (selected && formats.some(item => item.id === selected)) formatSelect.value = selected;
   formatSelect.disabled = !formats.length;
+  updateMachineOptions();
+}
+
+function updateMachineOptions() {
+  const isCommodore = machine?.family === "Commodore";
+  const isD64 = machine?.id === "C64" && selectedFormat() === "d64";
+  $("#commodoreCaseGroup").hidden = !isCommodore;
+  $("#diskNameGroup").hidden = !isD64;
+  $("#tapeNameGroup").hidden = isCommodore && !isD64;
+  $("#tapeNameLabel").textContent = isD64 ? "D64 program name" : "Tape name";
+  $("#tapeName").maxLength = isD64 ? 16 : 10;
 }
 
 function updateMachineUI() {
@@ -328,8 +564,9 @@ function updateMachineUI() {
   fillFormats();
   $("#languageLabel").textContent = machine?.name || "BASIC";
   drawReference();
+  updateMachineReference();
   syncEditor();
-  convertButton.disabled = !machine || !machine.formats?.length || isBusy;
+  updateBuildControls();
   updateStatus();
 }
 
@@ -355,6 +592,8 @@ async function initialize() {
     filenameInput.value = saved?.machine === first.id && saved.filename ? saved.filename : "untitled.bas";
     if (saved?.machine === first.id) {
       $("#tapeName").value = typeof saved.tapeName === "string" ? saved.tapeName : "PROGRAM";
+      $("#diskName").value = typeof saved.diskName === "string" ? saved.diskName : "";
+      $("#commodoreCaseToggle").checked = Boolean(saved.commodoreSwapCase);
       $("#labelsToggle").checked = Boolean(saved.labels);
     }
     const initial = saved?.machine === first.id && typeof saved.source === "string" ? saved.source : first.sample || "";
@@ -369,7 +608,7 @@ async function initialize() {
     $("#languageLabel").textContent = first.name;
     updateMachineUI();
     if (saved?.machine === first.id) fillFormats(saved.format);
-    convertButton.disabled = !first.formats?.length;
+    updateBuildControls();
     drawReference();
     syncEditor();
     $("#machineSelect").value = first.id;
@@ -382,7 +621,7 @@ async function initialize() {
     machineSelect.disabled = true;
     machineSelect.replaceChildren(new Option("Catalog unavailable", ""));
     formatSelect.disabled = true;
-    convertButton.disabled = true;
+    updateBuildControls();
     $("#machineContext").textContent = "Catalog unavailable";
     $("#statusMachine").textContent = "Catalog unavailable";
     $("#machineDescription").textContent = "Could not load the local machine catalog.";
@@ -402,35 +641,60 @@ function readDraft() {
   }
 }
 
-async function runBuild() {
-  if (!catalog || !machine || isBusy) return;
+function buildRequest() {
+  if (!catalog || !machine || isBusy) return null;
   if (!source.value.trim()) {
     renderDiagnostics([{ level: "error", message: "Add a BASIC program before building." }], "Nothing to build", "error");
-    return;
+    return null;
   }
   const size = bytesLength(source.value);
   const limit = catalog.maxSourceBytes || MAX_SOURCE_BYTES;
   if (size > limit) {
     renderDiagnostics([{ level: "error", message: `Source is ${size.toLocaleString()} bytes; the catalog limit is ${limit.toLocaleString()} bytes.` }], "Source is too large", "error");
-    return;
+    return null;
   }
+  const isCommodore = machine.family === "Commodore";
+  const isD64 = machine.id === "C64" && selectedFormat() === "d64";
+  return {
+    catalog,
+    source: source.value,
+    machine: machine.id,
+    format: selectedFormat(),
+    filename: sourceFilename(),
+    tapeName: isCommodore && !isD64 ? "" : $("#tapeName").value.trim(),
+    diskName: isD64 ? $("#diskName").value.trim() : "",
+    commodoreSwapCase: isCommodore && $("#commodoreCaseToggle").checked,
+    labels: $("#labelsToggle").checked
+  };
+}
+
+function beginBuild(label) {
   isBusy = true;
-  convertButton.disabled = true;
+  updateBuildControls();
   convertButton.classList.add("busy");
-  $(".build-label").textContent = "Building…";
+  runButton.classList.add("busy");
+  $(".build-label").textContent = label;
+  $(".run-label").textContent = label;
   outputTitle.textContent = "Building locally";
   outputIndicator.className = "output-indicator busy";
   diagnostics.innerHTML = '<div class="empty-output"><span class="output-mark">›_</span><span>Waiting for conversion diagnostics…</span></div>';
+}
+
+function endBuild() {
+  isBusy = false;
+  updateBuildControls();
+  convertButton.classList.remove("busy");
+  runButton.classList.remove("busy");
+  $(".build-label").textContent = "Build & download";
+  $(".run-label").textContent = "Run in emulator";
+}
+
+async function runBuild() {
+  const request = buildRequest();
+  if (!request) return;
+  beginBuild("Building…");
   try {
-    const result = await convertProgram({
-      catalog,
-      source: source.value,
-      machine: machine.id,
-      format: selectedFormat(),
-      filename: sourceFilename(),
-      tapeName: $("#tapeName").value.trim(),
-      labels: $("#labelsToggle").checked
-    });
+    const result = await convertProgram(request);
     downloadBase64(result);
     renderDiagnostics(result.diagnostics, "Build complete", "success", {
       name: result.filename || "Download ready",
@@ -440,11 +704,71 @@ async function runBuild() {
   } catch (error) {
     renderDiagnostics(error.diagnostics?.length ? error.diagnostics : [{ level: "error", message: error.message }], "Build failed", "error");
   } finally {
-    isBusy = false;
-    convertButton.disabled = !machine?.formats?.length;
-    convertButton.classList.remove("busy");
-    $(".build-label").textContent = "Build & download";
+    endBuild();
   }
+}
+
+async function runProgram() {
+  const adapter = selectedRunAdapter();
+  if (!adapter || isBusy) return;
+  if (!selectedRomBytes) {
+    romInput.click();
+    return;
+  }
+  const request = buildRequest();
+  if (!request) return;
+  beginBuild("Building and starting…");
+  try {
+    const result = await convertProgram(request);
+    const programBytes = decodeBuildBytes(result);
+    disposeEmulator();
+    emulatorHost.textContent = "Starting local emulator…";
+    emulatorDialog.showModal();
+    const instance = await adapter.run({
+      host: emulatorHost,
+      romBytes: selectedRomBytes,
+      programBytes
+    });
+    if (!emulatorDialog.open) {
+      instance.exit();
+      return;
+    }
+    emulatorInstance = instance;
+    renderDiagnostics(result.diagnostics, "Program running in Spectrum 48K", "success", {
+      name: result.filename || "TAP ready",
+      detail: `${Number(result.bytes || 0).toLocaleString()} bytes`
+    });
+  } catch (error) {
+    if (emulatorDialog.open) emulatorDialog.close();
+    renderDiagnostics(error.diagnostics?.length ? error.diagnostics : [{ level: "error", message: error.message }], "Run failed", "error");
+  } finally {
+    endBuild();
+  }
+}
+
+async function loadSelectedRom(file) {
+  if (!file) return;
+  try {
+    if (file.size !== 16384) {
+      selectedRomBytes = null;
+      throw new Error("Choose a 16 KiB ZX Spectrum 48K ROM file. The ROM must be obtained separately.");
+    }
+    selectedRomBytes = new Uint8Array(await file.arrayBuffer());
+    showToast("ROM loaded for this tab only; it was not uploaded or saved.");
+    await runProgram();
+  } catch (error) {
+    renderDiagnostics([{ level: "error", message: error.message }], "ROM not loaded", "error");
+  } finally {
+    romInput.value = "";
+  }
+}
+
+function disposeEmulator() {
+  if (emulatorInstance) {
+    emulatorInstance.exit();
+    emulatorInstance = null;
+  }
+  emulatorHost.replaceChildren();
 }
 
 function newSource() {
@@ -508,9 +832,10 @@ function changeMachine() {
   warning.hidden = !machine.warning;
   if (machine.warning) $("#warningText").textContent = machine.warning;
   drawReference();
+  updateMachineReference();
   hideCompletions();
   syncEditor();
-  convertButton.disabled = !machine.formats?.length || isBusy;
+  updateBuildControls();
   storeDraft();
   updateStatus();
   resetOutput();
@@ -589,6 +914,8 @@ completionList.addEventListener("mousedown", event => event.preventDefault());
 source.addEventListener("blur", () => setTimeout(hideCompletions, 0));
 machineSelect.addEventListener("change", changeMachine);
 formatSelect.addEventListener("change", () => {
+  updateMachineOptions();
+  updateBuildControls();
   const draft = readDraft();
   if (draft) {
     draft.format = selectedFormat();
@@ -597,18 +924,53 @@ formatSelect.addEventListener("change", () => {
 });
 filenameInput.addEventListener("input", storeDraft);
 $("#tapeName").addEventListener("input", storeDraft);
+$("#diskName").addEventListener("input", storeDraft);
+$("#commodoreCaseToggle").addEventListener("change", storeDraft);
 $("#labelsToggle").addEventListener("change", storeDraft);
 convertButton.addEventListener("click", runBuild);
+runButton.addEventListener("click", runProgram);
+romInput.addEventListener("change", () => loadSelectedRom(romInput.files?.[0]));
+$("#emulatorClose").addEventListener("click", () => emulatorDialog.close());
+emulatorDialog.addEventListener("close", disposeEmulator);
+emulatorDialog.addEventListener("click", event => {
+  if (event.target === emulatorDialog) emulatorDialog.close();
+});
+wrapSelectionButton.addEventListener("click", openMachineWrapDialog);
+wrapMachineOptions.addEventListener("change", updateWrapApplyButton);
+wrapApplyButton.addEventListener("click", applyMachineWrap);
+$("#wrapDialogClose").addEventListener("click", () => wrapDialog.close());
+$("#wrapDialogCancel").addEventListener("click", () => wrapDialog.close());
+wrapDialog.addEventListener("click", event => {
+  if (event.target === wrapDialog) wrapDialog.close();
+});
+wrapDialog.addEventListener("close", () => {
+  if (!pendingWrapRange) return;
+  const { start, end } = pendingWrapRange;
+  pendingWrapRange = null;
+  source.focus();
+  source.setSelectionRange(start, end);
+  updateStatus();
+});
 $("#newButton").addEventListener("click", newSource);
 $("#openButton").addEventListener("click", () => fileInput.click());
 fileInput.addEventListener("change", () => openLocalFile(fileInput.files?.[0]));
 $("#saveButton").addEventListener("click", saveSource);
 $("#keywordsTab").addEventListener("click", () => selectReference("keywords"));
 $("#directivesTab").addEventListener("click", () => selectReference("directives"));
-$("#helpToggle").addEventListener("click", () => {
-  $("#referencePanel").scrollIntoView({ behavior: "smooth", block: "center" });
-  $("#keywordsTab").focus({ preventScroll: true });
+$("#machineReferenceToggle").addEventListener("click", () => {
+  setMachineReferenceVisible($("#machineReferencePane").hidden);
 });
+$("#helpToggle").addEventListener("click", () => {
+  updateMachineReference();
+  $("#helpDialog").showModal();
+  $("#helpDialogClose").focus();
+});
+$("#helpDialogClose").addEventListener("click", () => $("#helpDialog").close());
+$("#helpDialogDone").addEventListener("click", () => $("#helpDialog").close());
+$("#helpDialog").addEventListener("click", event => {
+  if (event.target === $("#helpDialog")) $("#helpDialog").close();
+});
+$("#helpDialog").addEventListener("close", () => $("#helpToggle").focus());
 
 window.addEventListener("keydown", event => {
   if (!(event.ctrlKey || event.metaKey) || event.altKey) return;

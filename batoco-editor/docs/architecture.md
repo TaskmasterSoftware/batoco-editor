@@ -6,7 +6,11 @@
 I/O, draft recovery, target selection, completion controls and status display.
 `assets/language.js` owns escaped syntax presentation and conservative keyword
 suggestions from converter metadata. `assets/api.js` owns HTTP conversion and
-browser downloads. CSS, fonts and scripts are local.
+browser downloads. `assets/reference-documents.js` provides original local
+machine notes keyed by the converter catalog's stable machine IDs. CSS, fonts
+and scripts are local. `assets/emulator-adapters.js` maps advertised
+machine/format pairs to local emulator adapters; the converter response stays
+the same base64 binary used by Build & download.
 
 `api.php` validates HTTP methods, request size/type and the session CSRF token.
 `server/conversion.php` validates source/options, creates isolated random
@@ -37,9 +41,12 @@ Regression checks require the catalog directives and engine cases to agree.
 
 - `GET api.php?action=catalog`: version, source limit, CSRF token, machines.
 - Each machine: id, display name, family, description, warning, keywords,
-  directives, formats (`id`, `name`, `extension`) and initial sample.
+  directives, formats (`id`, `name`, `extension`), `runAdapters`, and initial
+  sample. `runAdapters` explicitly declares supported machine/format pairs;
+  it does not affect conversion or downloads.
 - `POST api.php?action=convert`: JSON source, machine, format, filename,
-  optional tapeName and boolean labels; header `X-CSRF-Token` from the catalog.
+  optional tapeName, diskName, Commodore lowercase mode, and boolean labels;
+  header `X-CSRF-Token` from the catalog.
 - Successful JSON: `ok`, `filename`, `mime`, byte count, base64 `data`, and
   diagnostics with level and message. The browser creates a Blob download.
 - Failure: non-2xx status, `ok: false`, `error`, diagnostics. The browser never
@@ -50,31 +57,77 @@ Regression checks require the catalog directives and engine cases to agree.
 
 There is no stored-output download token or persistent server file repository.
 
+## Run integration
+
+The initial Run adapter is ZX Spectrum 48K + TAP through bundled JSSpeccy 3.2.
+The converter emits the TAP through the existing `action=convert` API response;
+the adapter decodes those bytes and passes the selected program to the
+emulator. Build & download remains an independent action and uses the same
+conversion response.
+
+JSSpeccy documents ZX Spectrum 48K emulation and TAP loading. Its upstream
+README and `COPYING` identify GPL-3.0; the local bundle retains that license,
+upstream source, and a reproducible release-bundle patch. Its upstream package
+also contains copyrighted Spectrum ROM images, so none are included. The user
+must select a 16 KiB 48K ROM they have permission to use. That file stays in
+tab memory only and is passed directly into the emulator; it is not sent to
+PHP, persisted, or fetched remotely. The emulator JavaScript, WebAssembly,
+worker, and tape-loader snapshots are all served locally. Its network game
+search and file-open menus are disabled in the embedded instance.
+
+The embedded adapter injects the supplied ROM into the Spectrum 48K ROM page,
+then loads the built TAP with JSSpeccy's tape auto-load support. Additional
+machines and formats must receive explicit catalog metadata and their own
+adapter compatibility checks before Run is enabled.
+
+JSZeddy was also checked as a possible ZX81/P-image target. Its manual confirms
+ZX81 P-file loading, but the checked project documentation did not provide an
+explicit software redistribution license, so it was not bundled.
+
 ## Editor language assistance
 
 The catalog's existing per-machine `keywords` arrays are the only completion
 vocabulary; the server does not maintain a second suggestion list. In the
 browser, suggestions are optional and replace only the current word fragment.
-They are suppressed in strings, `REM`, `DATA`, and hash-prefixed BATOCO lines,
-and can be accepted with Enter or navigated with the arrow keys. Ctrl/Cmd+Space
-requests suggestions for an empty fragment. This is deliberately limited
-lexical handling, not a full BASIC parser or syntax validator. It does not
-rewrite source or provide formatting.
+They are suppressed in strings, `REM`, `DATA`, hash-prefixed BATOCO lines, and
+label declarations, and can be accepted with Enter or navigated with the arrow
+keys. Ctrl/Cmd+Space requests suggestions for an empty fragment. The editor
+limits suggestions to a small set of recognized statement starts (including
+after a line number, colon, `THEN`, or `ELSE`) and expression positions after
+common commands such as `PRINT`, `LET`, and `IF`, or an assignment/operator.
+The candidates are always intersected with that machine's converter vocabulary.
+Unknown, malformed, or ambiguous syntax keeps the full machine vocabulary
+instead. This limited context hint is not a full BASIC parser or syntax
+validator; it does not rewrite source or provide formatting.
+
+## Local machine references
+
+The adjacent source/reference pane and separate Help dialog render notes from
+`assets/reference-documents.js`, looked up by the active catalog machine ID.
+Switching machines updates the notes and build settings without replacing or
+editing the source. The Help dialog also explains the editor's local file and
+build flow. The existing Language reference continues to use only the
+converter-derived keywords and directives.
+
+The bundled notes are original editor-authored summaries, not manufacturer
+manuals and not a substitute for them. The full ZX Spectrum BASIC and Spectrum
++3 manuals are bundled as local text files with their redistribution notices
+preserved. Machine notes remain available for every target, including those
+without a manual cleared for bundling. The rights review, source links, and
+exclusion reasons are recorded in
+[`manual-redistribution-rights.md`](manual-redistribution-rights.md).
 
 ## Later IDE work
 
 - **Formatting:** formatting must understand strings, DATA, REM, labels,
   directives and machine-specific syntax before changing user source; syntax
   highlighting and conservative completion are not a parser.
-- **Manuals:** add a reference provider with stable machine IDs and local
-  document manifests. The UI can show those documents in a separate view or
-  adjacent pane without moving conversion logic. Only bundle manuals with
-  appropriate redistribution permission; do not require an external website.
-- **Emulators:** add an adapter per supported open-source JS emulator, with
-  explicit machine/format compatibility and a way to pass binary build bytes.
-  Keep Build separate from Run. Check JSZEDDY and any other emulator's licensing
-  and ROM distribution requirements before bundling. No ROMs or emulator code
-  are included in this version.
+- **Expanded references:** add complete, machine-specific manuals only when
+  their redistribution rights are verified and recorded. Keep documents local
+  and keyed by stable catalog machine IDs; do not require an external website.
+- **Emulators:** extend the explicit adapter catalog only after checking each
+  emulator's machine/format support, license, and ROM requirements. Keep Build
+  separate from Run and do not bundle copyrighted ROM images.
 - **Converter updates:** preserve upstream credits and CLI behavior, verify table
   extraction and existing WAV safety checks, and run the backend matrix again.
 

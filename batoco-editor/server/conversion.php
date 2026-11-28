@@ -72,9 +72,26 @@ function editorConvert(array $request): array
     if (isset($request['labels']) && !is_bool($request['labels'])) {
         throw new InvalidArgumentException('Label mode must be true or false.');
     }
+    if (isset($request['commodoreSwapCase']) && !is_bool($request['commodoreSwapCase'])) {
+        throw new InvalidArgumentException('Commodore lowercase mode must be true or false.');
+    }
+    $isCommodore = $machine['family'] === 'Commodore';
+    if (($request['commodoreSwapCase'] ?? false) && !$isCommodore) {
+        throw new InvalidArgumentException('Commodore lowercase mode is only available for Commodore machines.');
+    }
     $tapeName = $request['tapeName'] ?? '';
-    if (!is_string($tapeName) || !preg_match('/^[A-Za-z0-9 _.-]{0,10}$/D', $tapeName)) {
-        throw new InvalidArgumentException('Tape/program name must be up to 10 simple letters, digits, spaces, dots, underscores or hyphens.');
+    $isD64 = $machine['id'] === 'C64' && $format['id'] === 'd64';
+    $nameLimit = $isD64 ? 16 : 10;
+    if (!is_string($tapeName) || !preg_match('/^[A-Za-z0-9 _.-]{0,'.$nameLimit.'}$/D', $tapeName)) {
+        throw new InvalidArgumentException(($isD64 ? 'D64 program name' : 'Tape name')
+            .' must be up to '.$nameLimit.' simple letters, digits, spaces, dots, underscores or hyphens.');
+    }
+    $diskName = $request['diskName'] ?? '';
+    if (!is_string($diskName) || !preg_match('/^[A-Za-z0-9 _.-]{0,16}$/D', $diskName)) {
+        throw new InvalidArgumentException('Disk name must be up to 16 simple letters, digits, spaces, dots, underscores or hyphens.');
+    }
+    if ($diskName !== '' && !$isD64) {
+        throw new InvalidArgumentException('A disk name is only used for C64 D64 output.');
     }
     // Catch missing directive colons and unknown commands rather than silently dropping them.
     foreach (preg_split('/\r\n|\r|\n/', $source) as $i => $line) {
@@ -104,15 +121,25 @@ function editorConvert(array $request): array
             throw new RuntimeException('Unable to write temporary source.');
         }
         $defaultExtension = ['SPECTRUM' => 'tap', 'TIMEX' => 'tap', 'C64' => 'prg',
+            'VIC20' => 'prg', 'PET' => 'prg', 'CBM' => 'prg', 'PLUS4' => 'prg', 'C128' => 'prg',
             'PLUS3' => 'bas', 'NEXT' => 'bas', 'ZX80' => 'o'][$machine['id']] ?? 'p';
+        if ($isD64) {
+            $defaultExtension = 'd64';
+        }
         $output = $directory.DIRECTORY_SEPARATOR.'output.'.$defaultExtension;
         $args = ['batoco.php', $input, '-m', $machine['id'], '-o', $output];
-        if ($tapeName !== '') {
+        if ($tapeName !== '' && (!$isCommodore || $isD64)) {
             array_push($args, '-n', $tapeName);
         }
         $flags = ['tzx' => '-z', 'wav' => '-w', 'd64' => '-d', 'raw' => '-r'];
         if (isset($flags[$format['id']])) {
             $args[] = $flags[$format['id']];
+        }
+        if (($request['commodoreSwapCase'] ?? false) && $isCommodore) {
+            $args[] = '-cs';
+        }
+        if ($diskName !== '' && $isD64) {
+            array_push($args, '-dn', $diskName);
         }
         if ($request['labels'] ?? false) {
             $args[] = '-l';

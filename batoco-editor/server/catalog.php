@@ -41,6 +41,11 @@ function editorCatalog(): array
         'LAMBDA2' => ['Lambda 8300 Colour', 'Lambda', 'Lambda BASIC with colour extensions'],
         'NF300' => ['NF300', 'Lambda', 'Lambda-family BASIC · memory image'],
         'C64' => ['Commodore 64', 'Commodore', 'Commodore BASIC V2 · program and disk files'],
+        'VIC20' => ['Commodore VIC-20', 'Commodore', 'Commodore BASIC V2 · PRG or raw bytes · default load address $1001'],
+        'PET' => ['Commodore PET', 'Commodore', 'Commodore BASIC 2.0 · PRG or raw bytes · default load address $0401'],
+        'CBM' => ['Commodore PET/CBM', 'Commodore', 'Commodore BASIC 4.0 · PRG or raw bytes · default load address $0401'],
+        'PLUS4' => ['Commodore Plus/4', 'Commodore', 'Commodore BASIC 3.5 · PRG or raw bytes · default load address $1001'],
+        'C128' => ['Commodore 128', 'Commodore', 'Commodore BASIC 7.0 · PRG or raw bytes · text-mode load address $1C01'],
         'NEXT' => ['ZX Spectrum Next', 'Sinclair', 'Experimental converter support'],
     ];
     $containers = [
@@ -62,20 +67,32 @@ function editorCatalog(): array
         switch ($id) {
             case 'SPECTRUM': case 'TIMEX': $formats = ['tap', 'tzx', 'wav', 'raw']; break;
             case 'C64': $formats = ['prg', 'd64', 'raw']; break;
+            case 'VIC20': case 'PET': case 'CBM': case 'PLUS4': case 'C128':
+                $formats = ['prg', 'raw']; break;
             case 'PLUS3': case 'NEXT': $formats = ['dos']; break;
             case 'ZX80': $formats = ['o', 'wav']; break;
             default: $formats = ['p', 'wav'];
         }
         $warning = null;
+        $runAdapters = [];
         if ($id === 'NEXT') {
             $warning = 'Experimental: the bundled converter uses ZX81 token tables for Next. Output is not reliable Next BASIC; use Spectrum or +3 for compatible programs.';
         } elseif (in_array($id, ['ZX80', 'ZX81', 'NF300', 'LAMBDA1', 'LAMBDA2'], true)) {
             $warning = 'The converter has known autorun limitations for this machine. Load the output and start it manually.';
         }
+        if ($id === 'SPECTRUM') {
+            $runAdapters[] = [
+                'emulator' => 'jsspeccy3',
+                'format' => 'tap',
+                'model' => 48,
+                'requiresRom' => true,
+            ];
+        }
         $machines[] = [
             'id' => $id, 'name' => $names[$id][0], 'family' => $names[$id][1],
             'description' => $names[$id][2], 'warning' => $warning, 'keywords' => $tokens,
-            'directives' => $directives, 'formats' => array_map(function ($format) use ($containers) {
+            'directives' => $directives, 'runAdapters' => $runAdapters,
+            'formats' => array_map(function ($format) use ($containers) {
                 return ['id' => $format, 'name' => $containers[$format],
                     'extension' => ['dos' => 'bas', 'raw' => 'bin'][$format] ?? $format];
             }, $formats),

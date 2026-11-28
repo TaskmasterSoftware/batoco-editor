@@ -61,14 +61,19 @@ with tempfile.TemporaryDirectory(prefix="batoco-release-test-") as root:
         else:
             raise RuntimeError("Temporary PHP server did not start")
         check(status == 200 and b"Program editor" in body, "Subfolder editor did not load")
-        for asset in ["assets/app.js", "assets/language.js", "assets/api.js", "assets/editor.css"]:
+        for asset in ["assets/app.js", "assets/language.js", "assets/api.js", "assets/editor.css", "assets/reference-documents.js",
+                      "assets/manuals/zx-spectrum-basic.txt", "assets/manuals/zx-spectrum-plus3-manual.txt"]:
             check(request(asset)[0] == 200, "Subfolder asset failed: " + asset)
+        check(b"freely distributable" in request("assets/manuals/zx-spectrum-basic.txt")[2],
+              "Spectrum manual redistribution notice missing from bundle")
+        check(b"Amstrad have given permission" in request("assets/manuals/zx-spectrum-plus3-manual.txt")[2],
+              "Spectrum +3 permission notice missing from bundle")
         status, headers, body = request("api.php?action=catalog")
         check(status == 200, "Subfolder catalog failed")
         check("no-store" in headers["Cache-Control"], "Catalog session token should not be cached")
         catalog = json.loads(body)
         token = catalog["csrfToken"]
-        check(len(catalog["machines"]) == 10, "Catalog machine list wrong")
+        check(len(catalog["machines"]) == 15, "Catalog machine list wrong")
         program = {"source": '10 PRINT "SUBFOLDER"\n', "machine": "SPECTRUM", "format": "tap", "filename": "subfolder.bas"}
         data = json.dumps(program).encode()
         check(request("api.php?action=convert", data)[0] == 403, "Missing CSRF token accepted")
@@ -85,6 +90,28 @@ with tempfile.TemporaryDirectory(prefix="batoco-release-test-") as root:
         check(headers["Content-Type"] == "application/octet-stream", "Binary MIME type wrong")
         check(headers["Content-Disposition"] == 'attachment; filename="subfolder.tap"', "Binary filename wrong")
         check(int(headers["Content-Length"]) == len(body), "Binary Content-Length wrong")
+        commodore = {
+            "source": '10 print "hello world"\n', "machine": "VIC20", "format": "prg",
+            "filename": "vic20.bas", "commodoreSwapCase": True,
+        }
+        status, _, body = request("api.php?action=convert", json.dumps(commodore).encode(), token)
+        result = json.loads(body)
+        commodore_bytes = base64.b64decode(result["data"])
+        check(status == 200 and result["filename"] == "vic20.prg", "VIC-20 HTTP conversion failed")
+        check(commodore_bytes[:2] == b"\x01\x10" and b"\x99\x20\x22HELLO WORLD\x22" in commodore_bytes,
+              "VIC-20 load address or lowercase option was lost over HTTP")
+        disk_request = {
+            "source": '10 PRINT "DISK"\n', "machine": "C64", "format": "d64",
+            "filename": "disk.bas", "tapeName": "PROGRAM", "diskName": "WORK DISK",
+        }
+        status, _, body = request("api.php?action=convert", json.dumps(disk_request).encode(), token)
+        disk_result = json.loads(body)
+        disk_bytes = base64.b64decode(disk_result["data"])
+        check(status == 200 and disk_result["filename"] == "disk.d64" and len(disk_bytes) == 174848,
+              "C64 D64 HTTP conversion failed")
+        bam_name_offset = 17 * 21 * 256 + 144
+        check(disk_bytes[bam_name_offset:bam_name_offset + 9] == b"WORK DISK",
+              "D64 disk name was lost over HTTP")
         bad = json.dumps({**program, "source": 'PRINT "NO LINE NUMBER"'}).encode()
         status, _, body = request("api.php?action=convert", bad, token)
         check(status == 422 and not json.loads(body)["ok"], "Malformed BASIC produced success")

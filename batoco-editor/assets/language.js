@@ -4,7 +4,88 @@ const escapeHTML = value => value.replace(/[&<>"']/g, char => ({
 
 const regexEscape = value => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** Vocabulary is supplied by PHP from the converter; this is presentation, not a BASIC parser. */
+const statementWords = new Set([
+  "BEEP", "BORDER", "CALL", "CAT", "CIRCLE", "CLEAR", "CLOSE", "CLOSE#", "CLS",
+  "CMD", "CONT", "CONTINUE", "COPY", "CLR", "DATA", "DEF", "DEF FN", "DIM",
+  "DRAW", "END", "ERASE", "FAST", "FOR", "FORMAT", "GET", "GO", "GO SUB",
+  "GO TO", "GOSUB", "GOTO", "IF", "INPUT", "INPUT#", "LET", "LINE", "LIST",
+  "LLIST", "LOAD", "LPRINT", "MERGE", "MOVE", "MUSIC", "NEW", "NEXT", "NOBEEP",
+  "ON", "OPEN", "OPEN#", "OUT", "PAUSE", "PLOT", "POKE", "PRINT", "PRINT#",
+  "RANDOMISE", "RANDOMIZE", "RAND", "READ", "REM", "RESET", "RESTORE", "RETURN",
+  "RUN", "SAVE", "SCROLL", "SLOW", "SOUND", "STOP", "SYS", "TEMPO", "UNPLOT",
+  "VERIFY", "WAIT"
+]);
+
+const expressionWords = new Set([
+  "ABS", "ACS", "ASC", "ASN", "AT", "ATN", "ATTR", "BIN", "CHR$", "CODE", "COS",
+  "EXP", "FN", "FRE", "FREE", "IN", "INKEY$", "INT", "LEN", "LEFT$", "LN", "LOG",
+  "MID$", "NOT", "PEEK", "PI", "POINT", "POS", "RIGHT$", "RND", "SGN", "SIN",
+  "SQR", "SQN", "STICK", "STR$", "TAN", "USR", "VAL", "VAL$", "SCREEN$", "TAB",
+  "TAB(", "SPC("
+]);
+
+function completionKind(beforeFragment) {
+  // Skip an optional line number, then isolate the current colon-delimited statement.
+  let text = beforeFragment.replace(/^\s*\d+\s*/, "");
+  let statementStart = 0;
+  let inString = false;
+  let inData = false;
+  for (let index = 0; index < text.length;) {
+    const char = text[index];
+    if (inString) {
+      if (char === '"') {
+        if (text[index + 1] === '"') index += 2;
+        else { inString = false; index++; }
+      } else index++;
+      continue;
+    }
+    if (char === '"') {
+      inString = true;
+      index++;
+      continue;
+    }
+    const token = text.slice(index).match(/^[A-Za-z][A-Za-z0-9_$#]*/)?.[0];
+    if (token && !/[A-Za-z0-9_$#]/.test(text[index + token.length] || "")) {
+      const upper = token.toUpperCase();
+      if (upper === "REM") return null;
+      if (upper === "DATA") inData = true;
+      index += token.length;
+      continue;
+    }
+    if (char === ":") {
+      inData = false;
+      statementStart = index + 1;
+    }
+    index++;
+  }
+  if (inString || inData) return null;
+
+  const statement = text.slice(statementStart).trim();
+  if (!statement || /(?:^|\s)(?:THEN|ELSE)\s*$/i.test(statement)) return "statement";
+  const upper = statement.toUpperCase();
+  const firstWord = upper.match(/^[A-Z][A-Z0-9_$#]*/)?.[0];
+  if (firstWord === "THEN" || firstWord === "ELSE") return "statement";
+
+  // These common statements accept an expression immediately after their keyword.
+  const expressionCommand = upper.match(/^(PRINT#|INPUT#|LPRINT|PRINT|INPUT|READ|LET|IF)(?=\s|$)/)?.[0];
+  if (expressionCommand) {
+    const rest = upper.slice(expressionCommand.length).trim();
+    if (!rest || /[=<>+\-*/^,(]\s*$/.test(rest)) return "expression";
+  }
+  if (/[=<>+\-*/^,(]\s*$/.test(upper)) return "expression";
+  if (/^(?:THEN|ELSE)\b/i.test(upper)) return "statement";
+
+  // After a recognized statement with arguments, only constrain unambiguous
+  // expression positions; line numbers, device syntax and other forms fall back.
+  if (/^(?:PRINT|LPRINT|LET|IF|INPUT|READ)\s*$/i.test(upper)) return "expression";
+  if (/^(?:GO\s+TO|GO\s+SUB|GOTO|GOSUB|ON|FOR|NEXT|DIM|POKE|OUT|BEEP|PLOT|DRAW|CIRCLE|RANDOMIZE|RANDOMISE|PAUSE|BORDER|INK|PAPER)\b/i.test(upper)) {
+    return /(?:=|TO|STEP)\s*$/i.test(upper) ? "expression" : null;
+  }
+  if (firstWord && statementWords.has(firstWord)) return null;
+  return null;
+}
+
+/** Converter vocabulary plus limited, conservative context hints; not a BASIC parser. */
 export function createLanguage(machine) {
   const keywords = Array.isArray(machine?.keywords) ? machine.keywords : [];
   const directives = Array.isArray(machine?.directives) ? machine.directives : [];
@@ -58,14 +139,21 @@ export function createLanguage(machine) {
       index++;
     }
     if (inString || inData) return null;
-    return { from, to: cursor, fragment };
+    const kind = completionKind(line.slice(0, line.length - fragment.length));
+    return { from, to: cursor, fragment, kind };
   }
 
   function complete(source, cursor, { explicit = false, limit = 8 } = {}) {
     const context = completionContext(source, cursor);
     if (!context || (!context.fragment && !explicit)) return null;
     const prefix = context.fragment.toUpperCase();
-    const items = keywords
+    const candidates = keywords.filter(word => typeof word === "string" && word.length)
+      .filter(word => context.kind === "statement"
+      ? statementWords.has(word.toUpperCase().replace(/\s+#$/, "#"))
+      : context.kind === "expression"
+        ? expressionWords.has(word.toUpperCase())
+        : true);
+    const items = candidates
       .filter(word => typeof word === "string" && word.length && !/[\r\n]/.test(word))
       .filter(word => word.toUpperCase().startsWith(prefix) && word.toUpperCase() !== prefix)
       .sort((a, b) => a.localeCompare(b))
