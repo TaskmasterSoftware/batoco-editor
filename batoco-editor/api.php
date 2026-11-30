@@ -33,7 +33,71 @@ try {
         require_once __DIR__.'/server/catalog.php';
         respond(editorCatalog() + ['csrfToken' => $token]);
     }
-    if ($action !== 'convert') {
+    if ($action === 'library') {
+        if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'GET') {
+            respond(['ok' => false, 'error' => 'Use GET to read BASIC library files.'], 405);
+        }
+        require_once __DIR__.'/server/library.php';
+        if (array_key_exists('file', $_GET)) {
+            if (!is_string($_GET['file'])) {
+                throw new InvalidArgumentException('Choose a .bas file from the library.');
+            }
+            respond(['ok' => true, 'file' => editorReadLibraryFile($_GET['file'])]);
+        }
+        respond(['files' => editorListLibraryFiles()]);
+    }
+    if ($action === 'roms') {
+        require_once __DIR__.'/server/roms.php';
+        $method = $_SERVER['REQUEST_METHOD'] ?? '';
+        if ($method === 'GET') {
+            if (($_GET['manage'] ?? null) === '1') {
+                respond(['ok' => true, 'roms' => editorManageRomEntries()]);
+            }
+            $role = $_GET['role'] ?? null;
+            if ($role !== null && !is_string($role)) {
+                throw new InvalidArgumentException('Choose a supported firmware role.');
+            }
+            if (array_key_exists('file', $_GET)) {
+                if (!is_string($_GET['file'])) {
+                    throw new InvalidArgumentException('Choose a saved ROM filename.');
+                }
+                respond(['ok' => true, 'rom' => editorReadRom($_GET['file'], $role)]);
+            }
+            respond(['ok' => true, 'roms' => editorListRoms($role)]);
+        }
+        if ($method === 'DELETE') {
+            if (!hash_equals($token, $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '')) {
+                respond(['ok' => false, 'error' => 'Your editor session expired. Reload the page and try again.'], 403);
+            }
+            $file = $_GET['file'] ?? null;
+            $role = $_GET['role'] ?? null;
+            if (!is_string($file) || !is_string($role)) {
+                throw new InvalidArgumentException('Choose a saved ROM and its firmware role to remove.');
+            }
+            respond(['ok' => true, 'deleted' => editorDeleteRom($file, $role)]);
+        }
+        if ($method !== 'POST') {
+            respond(['ok' => false, 'error' => 'Use GET to list or read ROMs, POST to save or import firmware, or DELETE to remove one.'], 405);
+        }
+        if (!hash_equals($token, $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '')) {
+            respond(['ok' => false, 'error' => 'Your editor session expired. Reload the page and try again.'], 403);
+        }
+        if ((int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > 1100000) {
+            throw new LengthException('The firmware upload is too large. ROM files must be at most 16 KiB; ZIP archives must be at most 1 MiB.');
+        }
+        if (array_key_exists('archive', $_FILES)) {
+            respond(['ok' => true, 'import' => editorImportRomArchive($_FILES['archive'])]);
+        }
+        if ((int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > 20000) {
+            throw new LengthException('The ROM upload is too large. Select a 16 KiB ROM.');
+        }
+        $upload = $_FILES['rom'] ?? null;
+        if (!is_array($upload)) throw new InvalidArgumentException('Choose a ROM file to upload.');
+        $role = $_POST['role'] ?? 'spectrum48';
+        if (!is_string($role)) throw new InvalidArgumentException('Choose a supported firmware role.');
+        respond(['ok' => true, 'rom' => editorSaveRom($upload, $role)]);
+    }
+    if ($action !== 'convert' && $action !== 'check') {
         respond(['ok' => false, 'error' => 'Unknown action.'], 404);
     }
     if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
@@ -55,7 +119,10 @@ try {
     }
     require_once __DIR__.'/server/conversion.php';
     set_time_limit(30);
-    $result = editorConvert($request);
+    $result = editorConvert($request, $action === 'check');
+    if ($action === 'check') {
+        respond($result);
+    }
     // Optional direct download for integrations; the IDE uses JSON to show diagnostics first.
     if (($_GET['download'] ?? '') === '1') {
         $binary = base64_decode($result['data'], true);

@@ -88,6 +88,9 @@ function completionKind(beforeFragment) {
 /** Converter vocabulary plus limited, conservative context hints; not a BASIC parser. */
 export function createLanguage(machine) {
   const keywords = Array.isArray(machine?.keywords) ? machine.keywords : [];
+  // The older statement/expression hints only describe the original dialects.
+  // Do not hide new-family vocabulary merely because it is absent from those hints.
+  const useLegacyContextHints = !["Acorn", "MSX", "Oric", "Atari", "Amstrad"].includes(machine?.family);
   const directives = Array.isArray(machine?.directives) ? machine.directives : [];
   const vocabulary = keywords.filter(word => typeof word === "string" && word.length)
     .sort((a, b) => b.length - a.length);
@@ -148,7 +151,7 @@ export function createLanguage(machine) {
     if (!context || (!context.fragment && !explicit)) return null;
     const prefix = context.fragment.toUpperCase();
     const candidates = keywords.filter(word => typeof word === "string" && word.length)
-      .filter(word => context.kind === "statement"
+      .filter(word => !useLegacyContextHints ? true : context.kind === "statement"
       ? statementWords.has(word.toUpperCase().replace(/\s+#$/, "#"))
       : context.kind === "expression"
         ? expressionWords.has(word.toUpperCase())
@@ -219,6 +222,11 @@ export function createLanguage(machine) {
     keywords,
     directives,
     complete,
-    highlight: source => source.split("\n").map(highlightLine).join("\n")
+    highlight: (source, errorLines = new Set()) => source.split("\n").map((line, index) => {
+      const content = highlightLine(line);
+      return errorLines.has(index + 1)
+        ? `<span class="syntax-error-line">${content}</span>`
+        : content;
+    }).join("\n")
   };
 }

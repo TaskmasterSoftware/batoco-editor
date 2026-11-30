@@ -17,7 +17,7 @@ You may rename the folder; URLs are relative and support subfolder installation.
 PHP needs its normal writable system temporary directory and session storage.
 You do **not** need Node.js, npm, Composer, a database, shell execution, a separate
 PHP process, a build step, a CDN, or network fonts. The embedded Spectrum
-emulator runs from local files; Run needs a ZX Spectrum 48K ROM file you have
+emulator runs from local files; Run needs the selected machine's ROM files you have
 permission to use.
 
 For a PHP-only development server (optional):
@@ -30,22 +30,130 @@ php -S 127.0.0.1:5000 -t batoco-editor
 
 - **Open** reads a local BASIC text file; it does not upload or overwrite the
   original file on disk. CRLF, CR and UTF-8 BOM are normalized.
+- **Import from library** opens an editable copy of a bundled `.bas` test
+  program. All 50 BASIC files from the supplied Test_Files collection are in
+  `library/`, including its `Games/` subfolder. Choose the correct computer
+  and label mode before building; some files deliberately test error handling.
+  Add your own `.bas` files under `library/` and reopen the picker to refresh it.
+  Importing never changes the library file and asks before replacing unsaved edits.
 - **Save source** downloads a text copy. Browser downloads do not overwrite an
   existing file automatically; use the browser's normal download controls.
 - Select **Computer** and **Output format**. Changing machine keeps your source;
   it changes the highlighted vocabulary, reference list and available containers.
 - **Build & download** sends your source to local PHP, tokenizes it with BATOCO,
   and downloads the binary. Errors and warnings appear in Build output.
-- **Run in emulator** currently supports ZX Spectrum TAP only. Select a 16 KiB
-  48K ROM image you have permission to use when prompted. The ROM stays in
-  browser memory for the current tab, is not uploaded, and is not saved. The
+- **Run in emulator** supports ZX Spectrum 48K TAP, Spectrum +3 DOS BASIC,
+  C64 BASIC PRG, ZX80 `.o`, ZX81 `.p`, and CPC cassette and disk files.
+  For CPC, select **CDT cassette** to load through the exact model's cassette
+  firmware. CPC664 and CPC6128 run generated **DSK disks** through their
+  built-in AMSDOS and disk controller. CPC464 DSK Run is available after
+  selecting its optional DDI-1 and supplying a separate AMSDOS ROM; without
+  it, CPC464 remains cassette-only. The editor types the native `RUN"…"`
+  command.
+  CPC464 uses BASIC 1.0 and 64 KiB RAM; CPC664 uses BASIC 1.1 and 64 KiB;
+  CPC6128 uses BASIC 1.1 and 128 KiB. Manage ROMs asks for separate 16 KiB
+  OS and BASIC roles (plus AMSDOS for DDI-1 CPC464 disk Run and the built-in
+  disk models); no ROMs are supplied. CPC
+  sound starts off and can be enabled or muted with the in-run control.
+  CPC AMSDOS files, raw and WAV remain download-only.
+  The +3 needs four matching 16 KiB ROM pages
+  (editor, syntax checker, +3DOS and 48K BASIC). Its own ROM loads the newly
+  generated BASIC file from a temporary +3 disk; no manual save/load is needed.
+  The initial +3 loader accepts BASIC files up to 40 KiB. Sound is not enabled.
+  The temporary disk and autostart copy do not change Build & download files.
+  For
+  C64, select matching BASIC (8 KiB), KERNAL (8 KiB) and character (4 KiB)
+  ROMs through Manage ROMs; the picker asks for each role separately.
+  C64 loads the generated PRG after boot and queues RUN automatically.
+  C64 emulation uses MIT-licensed c64js in an isolated frame: this is an
+  incomplete core, with no SID audio, disk-drive emulation or promise of
+  full game compatibility. D64 and raw C64 files remain download-only.
+  For Spectrum, Run attaches and
+  automatically loads the built tape with instant loading (no loading stripes
+  are required). Do not type `LOAD ""`. The Run copy starts BASIC at its first
+  line unless the tape already specifies an autostart line; downloads are unchanged.
+  Use **Manage ROMs** to upload a firmware image you have permission to use,
+  or select a saved image. Uploads are placed under `roms/<machine>/` on the
+  PHP server (your own computer with XAMPP), not in browser storage. You can
+  copy `.rom` or `.bin` files into the matching machine folder; role-specific
+  names such as `basic.rom` and `kernal.rom` keep same-sized C64 images distinct.
+  The folder must be writable by PHP. See `roms/README.txt` for all folder and
+  filename requirements. Remove ROMs by deleting their files. Size validation
+  is not proof of compatibility. The
   bundled JSSpeccy 3.2 emulator and all runtime files are local; no network
   dependency is fetched. Build & download remains available for every supported
   machine and format.
+  Help includes the coverage and outstanding requirements for all 40 listed targets.
+  The exact ZX80 and ZX81 cores load their own native memory images with an
+  explicit 16 KiB RAM pack and enter the ROM's `RUN` command automatically.
+  Use matching ROMs you have permission to use; the app does not bundle them.
+  Monochrome Lambda 8300 Run uses its own fixed display and BASIC startup,
+  with a separate 8 KiB BASIC ROM and 512-byte character ROM under `roms/lambda1/`.
+  Native Lambda `.p` programs run with 16 KiB RAM; `RUN` is typed in full.
+  Calculations, FOR/NEXT loops and keyboard INPUT were tested with the supplied
+  Lambda firmware. Sound, colour and arbitrary ZX81 games
+  are not supported in the monochrome model.
+  **Lambda 8300 Colour** has its own verified Run option with separate colour
+  BASIC and character ROM roles in `roms/lambda2/`. It supports INK, PAPER and
+  BORDER with eight conventional RGB colours; this is not an analogue palette
+  calibration. Sound and general game compatibility remain
+  unsupported. NF300 Run remains disabled.
+  Both Lambda models also support **WAV cassette input through their real ROM
+  LOAD routines**. Choose WAV output and Run to play the generated cassette
+  and type RUN after loading. The cassette panel can import local native Lambda
+  WAV recordings, play/pause, rewind and eject. **Reset & LOAD** clears only
+  emulator memory and types `LOAD ""`; it does not change your editor source.
+  Imported tapes load without an automatic RUN. Cassette input is silent:
+  speaker/tape-monitor audio, recording and saving tapes are not implemented.
+  WAV import accepts uncompressed mono/stereo PCM (8/16/24/32-bit) or 32-bit
+  float, 8–192 kHz, up to 32 MiB and 20 minutes. Recordings remain in browser
+  memory and are not uploaded. Loading uses real cassette time, not a fast trap.
+  PET BASIC 2 and PET/CBM BASIC 4 remain download-only: neither the VICE
+  firmware-containing source tree nor the Masswerk browser candidate has
+  established offline redistribution and firmware terms for this editor.
+  Their separate firmware-backed PRG tests have not been performed.
+  VIC-20 Run is available for unexpanded BASIC PRGs only, using separate
+  user-provided BASIC, PAL KERNAL and character ROMs. Its tested PRG loads at
+  `$1001` and ends below `$1E00`; raw output remains download-only. Plus/4 Run
+  is enabled for BASIC 3.5 PRGs at `$1001` with four matching user ROM roles;
+  raw output remains download-only. C128 firmware can be saved and reused,
+  but BASIC 7 execution remains unverified and Run stays disabled.
+  Testers can open **Report an issue** to review the complete report, download
+  it, or open a prefilled GitHub issue for this project. Nothing is sent until
+  the tester reviews and submits the issue on GitHub; sign-in may be required.
+  The editor does not add BASIC source, ROM filenames or ROM bytes to reports
+  or submissions.
+  BBC Model B Run uses a local GPL JavaScript core and separate user OS 1.2 /
+  BASIC II ROMs, verified with actual converter output on the 32 KiB model.
+  Native BASIC loads at $1900; sound, UEF playback and disks are unavailable.
+  Electron Run uses its separate GPL-2 core and separate user Electron OS /
+  BASIC II ROMs. It types `CHAIN ""` and loads BATOCO's paired UEF cassette
+  through the emulated tape interface. Tone sound starts from Run and can be
+  muted; disk access is unavailable.
+  BBC Master Run uses its separate MOS 3.20, Terminal, BASIC IV and DFS ROMs
+  to mount generated UEF cassettes. Use **Load Master UEF cassette** to select
+  another local UEF file. Master and Model B use separate jsbeeb runners;
+  paired BBC/UEF downloads are unchanged.
+  See [emulator coverage](docs/emulator-coverage.md) for the full status.
+
+  No copyrighted ROM is bundled. User ROMs are excluded from Git and the
+  download builder (`python tools/build-download.py`, development only).
+  Keep the editor on a trusted local server; it is not an authenticated
+  public ROM hosting service. On hosted installations, saving a ROM sends
+  it to that server, where filesystem access and permissions are your responsibility.
 - **Keyword suggestions** are optional and use the selected machine's bundled
   converter vocabulary. Type a keyword prefix, use the arrow keys and Enter,
   or press `Ctrl/Cmd+Space` to request suggestions. Suggestions stay out of
   strings, `REM`, `DATA` and BATOCO directive lines; they are not a full parser.
+- **Syntax check** runs when you change the computer, open source, change label
+  mode, or pause after editing. It checks the active machine's conditional blocks,
+  highlights suspect lines, and lists clickable warnings below the editor.
+  Include/exclude groups and subtype directives use BATOCO's matching rules.
+  The check combines common syntax rules and the bundled converter's diagnostics;
+  it is not a complete interpreter or a guarantee that the program will run.
+  Warnings never disable Build & download, and build messages remain separate.
+  Machine vocabulary comes from the catalog; more detailed dialect rules can be
+  added in `assets/syntax-rules.js`. All checking stays on your local installation.
 - Select one or more BASIC lines and choose **Wrap selection for machines** to
   include them on one or more catalog machines. Partial selections expand to
   whole lines. BATOCO machine blocks cannot be nested.
@@ -57,7 +165,10 @@ php -S 127.0.0.1:5000 -t batoco-editor
   converter. **Show machine notes** opens original, editor-authored notes beside
   the source; the separate Help view explains the editor and repeats the current
   machine notes. The ZX Spectrum BASIC and Spectrum +3 manuals are also bundled
-  as text with their redistribution notices; other machines continue to show
+  as readable HTML with linked chapter/section contents and a contents filter,
+  alongside the original text and redistribution notices. The HTML readers
+  work offline and have print layouts; use the browser's Find command to search
+  the full manual. Other machines continue to show
   the original editor notes. Neither view changes your program when opened or
   when you change computers. See
   [the manual rights record](docs/manual-redistribution-rights.md) for sources
@@ -82,6 +193,26 @@ php -S 127.0.0.1:5000 -t batoco-editor
 - Plus/4: BASIC 3.5, PRG or raw program bytes (default load address `$1001`).
 - Commodore 128: BASIC 7.0, PRG or raw program bytes (standard text-mode load
   address `$1C01`).
+- BBC Micro Model A (BASIC I), Model B (BASIC II), BBC Master (BASIC IV) and
+  Acorn Electron (BASIC II): a ZIP containing the tokenized `.bbc` program and
+  `.uef` cassette image.
+- Acorn Atom: a ZIP containing the ASCII-keyword BASIC memory `.bin` image and
+  its `.uef` cassette image. This is Atom BASIC, not BBC BASIC.
+- MSX1 and MSX2: a ZIP containing tokenized `.bas` and `.cas` cassette files.
+  MSX cassette names are stored as six characters.
+- Oric-1 (BASIC 1.0) and Atmos (BASIC 1.1): native Oric TAP or raw program data.
+  Oric TAP is not a Spectrum TAP and must be loaded by an Oric-compatible reader.
+- Atari BASIC revisions A/B/C; Atari 400, 800, 600XL, 800XL revision B/C,
+  65XE, 130XE, 800XE and XEGS: a ZIP containing tokenized `.bas` and `.cas` files.
+  The generic **Atari 800XL** entry is deliberately build-disabled: choose
+  Revision B or C to match the machine's BASIC ROM.
+- Amstrad CPC 464 (Locomotive BASIC 1.0), CPC 664 and 6128 (BASIC 1.1):
+  AMSDOS `.bas`, headerless raw `.bin`, `.dsk` disk, `.cdt` cassette or WAV.
+  CPC media uses the generated program filename; the Tape name field does not
+  override CPC's embedded AMSDOS/cassette name.
+- Except for verified CPC CDT, CPC664/6128 DSK, and BBC Model B native BASIC Run, these new families are **download-only**. Listing a target and generating
+  its container does not establish firmware-backed execution compatibility,
+  and no other new Run adapter or machine ROM is included.
 - The Commodore lowercase option maps lowercase source text to the unshifted
   character set on every Commodore target. PET BASIC 2.0 and PET/CBM BASIC 4.0
   are separate targets. The converter also accepts `VIC-20` and `PLUS/4` as
@@ -90,7 +221,7 @@ php -S 127.0.0.1:5000 -t batoco-editor
   Its ZX81 token table is not reliable for Next BASIC. Prefer Spectrum/+3 for
   compatible BASIC programs; the editor displays this limitation explicitly.
 
-The converter also has existing ZX80/ZX81/Lambda autorun limitations. Outputs
+The converter also has existing Lambda autorun limitations. Outputs
 should be loaded and started manually. This editor does not emulate hardware or
 guarantee every valid BASIC dialect statement is accepted or every program runs.
 Conversion errors are blocking; converter warnings remain visible with a download.
@@ -125,7 +256,8 @@ The root project's `tests` directory contains development checks; it is not
 required in a downloaded installation. A developer can run the PHP service
 checks with `php tests/editor-backend.php` from the repository root.
 
-The bundled engine follows the latest upstream BATOCO release (version 0.2.0)
+The bundled engine incorporates upstream BATOCO's BBC, Atom, MSX, Oric, Atari
+and CPC modules (version 0.2.0)
 and retains the existing WAV-file preservation fix. Editor integration changes
 make its main routine reusable, keep temporary output per conversion, fail on
 unclosed Sinclair strings, and correct label replacement, continuation

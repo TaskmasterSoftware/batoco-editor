@@ -45,7 +45,7 @@ function tapBlocks(string $binary): array {
 $before = glob(sys_get_temp_dir().'/batoco-editor-*') ?: [];
 check($bootstrapOutput === '', 'Loading the library executed conversion or emitted output');
 $catalog = editorCatalog();
-check(count($catalog['machines']) === 15, 'Expected all fifteen machines in the updated converter');
+check(count($catalog['machines']) === 40, 'Expected all forty machines in the updated converter');
 $machineIds = array_column($catalog['machines'], 'id');
 foreach (['VIC20', 'PET', 'CBM', 'PLUS4', 'C128'] as $newMachine) {
     check(in_array($newMachine, $machineIds, true), 'Missing new machine '.$newMachine);
@@ -63,9 +63,110 @@ check($spectrum['runAdapters'] === [[
     'emulator' => 'jsspeccy3', 'format' => 'tap', 'model' => 48, 'requiresRom' => true,
 ]], 'Spectrum TAP must advertise its explicit JSSpeccy 48K adapter');
 foreach ($catalog['machines'] as $machine) {
-    if ($machine['id'] !== 'SPECTRUM') {
+    check(in_array($machine['runCoverage']['status'], ['available', 'prepared', 'blocked'], true),
+        'Missing accurate Run status for '.$machine['id']);
+    check($machine['runCoverage']['reason'] !== '', 'Missing Run coverage explanation');
+    if ($machine['id'] === 'C64') {
+        check($machine['runAdapters'] === [[
+            'emulator' => 'c64js', 'format' => 'prg', 'model' => 'c64', 'requiresRom' => true,
+        ]], 'Only the explicit C64 PRG adapter may be advertised');
+    }
+    if ($machine['id'] === 'VIC20') {
+        check($machine['runAdapters'] === [[
+            'emulator' => 'zx84', 'format' => 'prg', 'model' => 'vic20', 'requiresRom' => true,
+        ]], 'Only the exact unexpanded VIC-20 PRG adapter may be advertised');
+        check($machine['runCoverage']['status'] === 'available',
+            'Firmware-backed VIC-20 PRG coverage must be marked available');
+    }
+    if ($machine['id'] === 'PLUS4') {
+        check($machine['runAdapters'] === [[
+            'emulator' => 'zx84', 'format' => 'prg', 'model' => 'plus4', 'requiresRom' => true,
+        ]], 'Only the exact Plus/4 BASIC 3.5 PRG adapter may be advertised');
+        check($machine['runCoverage']['status'] === 'available',
+            'Firmware-backed Plus/4 PRG coverage must be marked available');
+    }
+    if ($machine['id'] === 'PLUS3') {
+        check($machine['runAdapters'] === [[
+            'emulator' => 'zx84', 'format' => 'dos', 'model' => 'zx128kplus3', 'requiresRom' => true,
+        ]], 'Only genuine +3 hardware with the DOS loader may be advertised');
+    }
+    if ($machine['id'] === 'ZX80') {
+        check($machine['runAdapters'] === [[
+            'emulator' => 'zx84', 'format' => 'o', 'model' => 'zx80', 'requiresRom' => true,
+        ]], 'Only native ZX80 .o output may advertise the exact ZX80 adapter');
+    }
+    if ($machine['id'] === 'ZX81') {
+        check($machine['runAdapters'] === [[
+            'emulator' => 'zx84', 'format' => 'p', 'model' => 'zx81', 'requiresRom' => true,
+        ]], 'Only native ZX81 .p output may advertise the exact ZX81 adapter');
+    }
+    if (in_array($machine['id'], ['CPC464', 'CPC664', 'CPC6128'], true)) {
+        $expectedCpcAdapters = [[
+            'emulator' => 'zx84', 'format' => 'cdt', 'model' => strtolower($machine['id']), 'requiresRom' => true,
+        ]];
+        if ($machine['id'] === 'CPC464' || in_array($machine['id'], ['CPC664', 'CPC6128'], true)) {
+            $expectedCpcAdapters[] = [
+                'emulator' => 'zx84', 'format' => 'dsk', 'model' => strtolower($machine['id']), 'requiresRom' => true,
+            ];
+        }
+        check($machine['runAdapters'] === $expectedCpcAdapters,
+            'Only exact CPC cassette models and built-in disk models may advertise their Run paths');
+        check($machine['runCoverage']['status'] === 'available', 'Verified CPC Run must be available');
+        check(array_column($machine['formats'], 'id') === ['bas', 'raw', 'dsk', 'cdt', 'wav'],
+            'All CPC download formats must remain available');
+    }
+    if ($machine['id'] === 'BBCMICRO') {
+        check($machine['runAdapters'] === [[
+            'emulator' => 'jsbeeb', 'format' => 'bbc',
+            'model' => 'bbc-model-b-os12-basic2', 'requiresRom' => true,
+        ]], 'Only verified 32 KiB BBC Model B hardware may advertise native BASIC Run');
+        check($machine['runCoverage']['status'] === 'available', 'Verified BBC Model B Run must be available');
+    }
+    if ($machine['id'] === 'BBCMASTER') {
+        check($machine['runAdapters'] === [[
+            'emulator' => 'jsbeeb', 'format' => 'bbc',
+            'model' => 'bbc-master128-mos320-basic4', 'requiresRom' => true,
+        ]], 'BBC Master must advertise only its separately tested Master adapter');
+        check($machine['runCoverage']['status'] === 'available',
+            'BBC Master becomes available only after its own real BASIC IV test');
+        check(strpos($machine['runCoverage']['reason'], 'MOS 3.20') !== false
+            && strpos($machine['runCoverage']['reason'], 'BASIC IV') !== false,
+            'BBC Master coverage must name its Master-specific firmware');
+    }
+    if ($machine['id'] === 'ELECTRON') {
+        check($machine['runAdapters'] === [[
+            'emulator' => 'elkjs', 'format' => 'bbc',
+            'model' => 'electron-os-basic2', 'requiresRom' => true,
+        ]], 'Electron must advertise only its own verified hardware adapter');
+        check($machine['runCoverage']['status'] === 'available', 'Verified Electron Run must be available');
+    }
+    if ($machine['id'] === 'LAMBDA1' || $machine['id'] === 'LAMBDA2') {
+        $lambdaModel = $machine['id'] === 'LAMBDA2' ? 'lambda8300colour' : 'lambda8300';
+        check($machine['runAdapters'] === [[
+            'emulator' => 'zx84', 'format' => 'p',
+            'model' => $lambdaModel, 'requiresRom' => true,
+        ], [
+            'emulator' => 'zx84', 'format' => 'wav',
+            'model' => $lambdaModel, 'requiresRom' => true,
+        ]], 'Lambda must advertise its distinct model for native .p and WAV');
+    }
+    if (!in_array($machine['id'], ['SPECTRUM', 'C64', 'VIC20', 'PLUS4', 'PLUS3', 'ZX80', 'ZX81', 'LAMBDA1', 'LAMBDA2', 'CPC464', 'CPC664', 'CPC6128', 'BBCMICRO', 'BBCMASTER', 'ELECTRON'], true)) {
         check($machine['runAdapters'] === [], 'Run adapter leaked to unsupported machine '.$machine['id']);
     }
+}
+$petTargets = [
+    'PET' => ['Commodore PET', 'Commodore BASIC 2.0'],
+    'CBM' => ['Commodore PET/CBM', 'Commodore BASIC 4.0'],
+];
+foreach ($petTargets as $target => [$name, $basic]) {
+    $machine = array_values(array_filter($catalog['machines'], fn($item) => $item['id'] === $target))[0];
+    check($machine['name'] === $name && strpos($machine['description'], $basic) !== false,
+        $target.' must remain a distinct, accurately labelled PET target');
+    check($machine['runAdapters'] === [], $target.' must not advertise an unverified Run adapter');
+    check($machine['runCoverage']['status'] === 'blocked',
+        $target.' must remain blocked until licensing and exact firmware-backed tests are established');
+    check(strpos($machine['runCoverage']['reason'], 'redistribution terms') !== false,
+        $target.' coverage must explain the current offline redistribution blocker');
 }
 
 foreach ($catalog['machines'] as $machine) {
@@ -75,7 +176,7 @@ foreach ($catalog['machines'] as $machine) {
         $binary = base64_decode($result['data'], true);
         check(strlen($binary) === $result['bytes'], 'Incorrect byte count');
         check(substr($result['filename'], -strlen($format['extension'])) === $format['extension'], 'Wrong extension');
-        if ($format['id'] === 'tap') {
+        if ($format['id'] === 'tap' && in_array($machine['id'], ['SPECTRUM', 'TIMEX'], true)) {
             check(count(tapBlocks($binary)) === 2, 'Expected two TAP blocks');
         }
         if ($format['id'] === 'wav') {
@@ -140,6 +241,17 @@ $labeled = build("@START:\nPRINT \"@START\"\nGOTO @START\n", 'SPECTRUM', 'raw', 
 check(strpos(base64_decode($labeled['data']), '"@START"') !== false, 'Label replacement changed a quoted literal');
 $conditional = build("#!machine:ZX81, SPECTRUM\n10 PRINT \"HELLO\"\n#!end-machine:\n", 'SPECTRUM', 'raw');
 check($conditional['data'] === $plain['data'], 'Spaced machine list incorrectly excluded source');
+$syntaxOnly = editorConvert([
+    'source' => "#!machine:SPECTRUM\n10 PRINT \"CHECK\"\n#!end-machine:\n"
+        ."#!machine:C64\nNOT A NUMBERED LINE\n#!end-machine:\n",
+    'machine' => 'SPECTRUM', 'format' => 'tap', 'filename' => 'check.bas',
+], true);
+check($syntaxOnly['ok'] === true && !array_key_exists('data', $syntaxOnly),
+    'Syntax-only conversion returned a download instead of diagnostics');
+fails(fn() => editorConvert([
+    'source' => "10 PRINT \"CHECK\"\n10 PRINT \"DUPLICATE\"\n",
+    'machine' => 'SPECTRUM', 'format' => 'tap', 'filename' => 'check.bas',
+], true), 'Syntax-only conversion did not report an active-machine line error');
 $joined = build("10 PRINT \\\n\"HELLO\"\n", 'SPECTRUM', 'raw');
 check($joined['data'] === $plain['data'], 'Line continuation changed generated bytes');
 $vars = build("#!basic-vars:A=23\n10 PRINT A\n", 'SPECTRUM', 'tap');

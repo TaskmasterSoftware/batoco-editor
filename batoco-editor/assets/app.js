@@ -1,7 +1,13 @@
-import { loadCatalog, convertProgram, downloadBase64, downloadText } from "./api.js";
+import { loadCatalog, loadLibrary, loadLibraryFile, convertProgram, downloadBase64, downloadText } from "./api.js";
 import { createLanguage } from "./language.js";
 import { getReferenceDocument } from "./reference-documents.js";
 import { decodeBuildBytes, findRunAdapter } from "./emulator-adapters.js";
+import { createRomPicker } from "./roms.js";
+import { firmwareProfiles } from "./firmware-profiles.js";
+import { createIssueReporter } from "./issue-report.js";
+import { createSyntaxChecker } from "./syntax-checker.js";
+import { createElectronAudio } from "./electron-audio.js";
+import { inspectBbcMasterDfsDisk } from "./bbc-master-loader.js";
 
 const $ = selector => document.querySelector(selector);
 const source = $("#source");
@@ -16,20 +22,28 @@ const formatSelect = $("#formatSelect");
 const filenameInput = $("#filename");
 const convertButton = $("#convertButton");
 const runButton = $("#runButton");
-const romInput = $("#romInput");
+const romPicker = createRomPicker();
 const diagnostics = $("#diagnostics");
 const outputTitle = $("#outputTitle");
 const outputIndicator = $("#outputIndicator");
 const editorLoading = $("#editorLoading");
 const fileInput = $("#fileInput");
+const libraryDialog = $("#libraryDialog");
+const librarySelect = $("#librarySelect");
+const libraryImport = $("#libraryImport");
+let libraryLoading = false;
 const wrapSelectionButton = $("#wrapSelectionButton");
 const wrapDialog = $("#wrapDialog");
 const wrapMachineOptions = $("#wrapMachineOptions");
 const wrapApplyButton = $("#wrapApply");
 const emulatorDialog = $("#emulatorDialog");
 const emulatorHost = $("#emulatorHost");
+const masterDfsDialog = $("#masterDfsDialog");
+const masterDfsProgram = $("#masterDfsProgram");
 const STORAGE_KEY = `batoco-editor-draft-v1:${location.pathname.replace(/[^/]*$/, "")}`;
 const MAX_SOURCE_BYTES = 65536;
+const MAX_UEF_BYTES = 64 * 1024 * 1024;
+const MAX_DFS_BYTES = 400 * 1024;
 
 let catalog = null;
 let machine = null;
@@ -42,7 +56,44 @@ let referenceMode = "keywords";
 let draftStored = false;
 let completionState = null;
 let completionDismissed = false;
+let syntaxErrorLines = new Set();
+const syntaxChecker = createSyntaxChecker({
+  getState: () => ({
+    catalog, machine, source: source.value, isBusy,
+    labels: $("#labelsToggle").checked,
+    commodoreSwapCase: $("#commodoreCaseToggle").checked
+  }),
+  onHighlights: lines => { syntaxErrorLines = lines; syncEditor(); },
+  onSelectLine: line => {
+    const lines = source.value.split("\n");
+    const start = lines.slice(0, line - 1).reduce((length, text) => length + text.length + 1, 0);
+    source.focus();
+    source.setSelectionRange(start, start + (lines[line - 1]?.length || 0));
+    source.scrollTop = Math.max(0, (line - 3) * 24);
+    syncEditor();
+  }
+});
 let selectedRomBytes = null;
+const firmwareByRole = new Map();
+let pendingMasterDisk = null;
+createIssueReporter({
+  getContext: () => {
+    const profiles = firmwareProfiles[machine?.id] || [];
+    return {
+      version: catalog?.version || "unknown",
+      machineId: machine?.id || "unknown",
+      machineName: machine?.name || "unknown",
+      formatId: selectedFormat() || "unknown",
+      formatName: formatSelect.selectedOptions[0]?.textContent || "unknown",
+      runAvailable: Boolean(selectedRunAdapter()),
+      firmwareRoles: profiles.map(profile => ({
+        title: profile.title,
+        selected: firmwareByRole.has(profile.role)
+      }))
+    };
+  }
+});
+let emulatorAbort = null;
 let emulatorInstance = null;
 let pendingWrapRange = null;
 
@@ -54,9 +105,29 @@ function selectedRunAdapter() {
   return findRunAdapter(machine, selectedFormat());
 }
 
+function cpc464Ddi1Required() {
+  return machine?.id === "CPC464" && selectedFormat() === "dsk";
+}
+
 function updateBuildControls() {
   convertButton.disabled = !machine || !machine.formats?.length || isBusy;
-  runButton.disabled = !selectedRunAdapter() || isBusy;
+  const ddi1Required = cpc464Ddi1Required();
+  const ddi1Selected = $("#cpcDdi1Toggle").checked;
+  runButton.disabled = !selectedRunAdapter() || (ddi1Required && !ddi1Selected) || isBusy;
+  const canLoadMasterUef = machine?.id === "BBCMASTER" && !!findRunAdapter(machine, "bbc");
+  $("#runUefButton").hidden = !canLoadMasterUef;
+  $("#runUefButton").disabled = !canLoadMasterUef || isBusy;
+  $("#runDfsButton").hidden = !canLoadMasterUef;
+  $("#runDfsButton").disabled = !canLoadMasterUef || isBusy;
+  const adapter = selectedRunAdapter();
+  $("#runRequirement").textContent = ddi1Required && !ddi1Selected
+    ? "CPC464 DSK Run is disabled until you fit the optional DDI-1. Its AMSDOS ROM is required."
+    : adapter
+    ? `${adapter.title}: ${adapter.firmware.map(item => `${item.title} (${item.bytes / 1024} KiB)`).join(", ")} required.`
+    : `${machine?.runCoverage?.reason || "Run is not available for this computer and output format."} Build & download remains available.`;
+  const profiles = adapter?.firmware || firmwareProfiles[machine?.id] || [];
+  $("#selectedRomStatus").textContent = profiles.map(item =>
+    `${item.title}: ${firmwareByRole.get(item.role)?.filename || "not selected"}`).join(" · ") || "Firmware management is not yet available for this computer.";
 }
 
 function currentMachine() {
@@ -105,7 +176,7 @@ function updateStatus() {
 
 function syncEditor() {
   const text = source.value;
-  highlightLayer.innerHTML = language.highlight(text);
+  highlightLayer.innerHTML = language.highlight(text, syntaxErrorLines);
   const lines = text.split("\n").length;
   lineGutter.innerHTML = Array.from({ length: lines }, (_, index) => `<span>${index + 1}</span>`).join("");
   highlightLayer.style.width = `${source.scrollWidth}px`;
@@ -226,6 +297,7 @@ function setSource(value, options = {}) {
   setDirty(Boolean(options.dirty));
   syncEditor();
   storeDraft();
+  syntaxChecker.schedule();
 }
 
 function hasUnsavedChanges() {
@@ -461,7 +533,7 @@ function selectReference(mode) {
 }
 
 function renderMachineDocument(container) {
-  const documentData = getReferenceDocument(machine?.id);
+  const documentData = getReferenceDocument(machine?.id, machine);
   container.replaceChildren();
   if (!documentData) {
     const empty = document.createElement("p");
@@ -483,6 +555,19 @@ function renderMachineDocument(container) {
     });
     container.append(article);
   });
+  if (documentData.example) {
+    const section = document.createElement("section");
+    section.className = "machine-note-section machine-note-example";
+    const heading = document.createElement("h3");
+    heading.textContent = "Try this example";
+    const code = document.createElement("pre");
+    code.className = "machine-example-code";
+    code.textContent = documentData.example.source;
+    const instructions = document.createElement("p");
+    instructions.textContent = documentData.example.instructions;
+    section.append(heading, code, instructions);
+    container.append(section);
+  }
   if (documentData.manual) {
     const manual = documentData.manual;
     const section = document.createElement("section");
@@ -547,11 +632,17 @@ function fillFormats(selected) {
 function updateMachineOptions() {
   const isCommodore = machine?.family === "Commodore";
   const isD64 = machine?.id === "C64" && selectedFormat() === "d64";
+  $("#cpcDdi1Group").hidden = !cpc464Ddi1Required();
   $("#commodoreCaseGroup").hidden = !isCommodore;
   $("#diskNameGroup").hidden = !isD64;
-  $("#tapeNameGroup").hidden = isCommodore && !isD64;
+  $("#tapeNameGroup").hidden = (isCommodore && !isD64) || machine?.family === "Amstrad";
   $("#tapeNameLabel").textContent = isD64 ? "D64 program name" : "Tape name";
-  $("#tapeName").maxLength = isD64 ? 16 : 10;
+  $("#tapeName").maxLength = isD64 ? 16 : ({
+    ACORNATOM: 13, ORIC1: 17, ATMOS: 17,
+    ATARIBASICA: 255, ATARIBASICB: 255, ATARIBASICC: 255, ATARI400: 255,
+    ATARI800: 255, ATARI600XL: 255, ATARI800XLB: 255, ATARI800XLC: 255,
+    ATARI65XE: 255, ATARI130XE: 255, ATARI800XE: 255, ATARIXEGS: 255
+  }[machine?.id] || 10);
 }
 
 function updateMachineUI() {
@@ -614,6 +705,7 @@ async function initialize() {
     $("#machineSelect").value = first.id;
     $("#statusMachine").textContent = `${first.family} / ${first.name}`;
     storeDraft();
+    syntaxChecker.schedule(0);
     if (saved?.machine === first.id && changed) showToast("Your local draft was restored.");
   } catch (error) {
     $("#editorLoading").classList.remove("active");
@@ -661,7 +753,7 @@ function buildRequest() {
     machine: machine.id,
     format: selectedFormat(),
     filename: sourceFilename(),
-    tapeName: isCommodore && !isD64 ? "" : $("#tapeName").value.trim(),
+    tapeName: (isCommodore && !isD64) || machine.family === "Amstrad" ? "" : $("#tapeName").value.trim(),
     diskName: isD64 ? $("#diskName").value.trim() : "",
     commodoreSwapCase: isCommodore && $("#commodoreCaseToggle").checked,
     labels: $("#labelsToggle").checked
@@ -669,6 +761,7 @@ function buildRequest() {
 }
 
 function beginBuild(label) {
+  syntaxChecker.cancel();
   isBusy = true;
   updateBuildControls();
   convertButton.classList.add("busy");
@@ -687,6 +780,42 @@ function endBuild() {
   runButton.classList.remove("busy");
   $(".build-label").textContent = "Build & download";
   $(".run-label").textContent = "Run in emulator";
+  syntaxChecker.schedule(0);
+}
+
+async function launchAdapter(adapter, result, programBytes, audio = null, launchOptions = {}) {
+  disposeEmulator();
+  emulatorAbort = new AbortController();
+  emulatorHost.textContent = "Starting local emulator…";
+  $("#emulatorTitle").textContent = `${adapter.title} emulator`;
+  $("#emulatorInstructions").textContent = adapter.instructions;
+  emulatorDialog.showModal();
+  const { run, ...adapterOptions } = launchOptions;
+  const instance = await (run || adapter.run)({
+    host: emulatorHost,
+    romBytes: selectedRomBytes,
+    firmware: Object.fromEntries(adapter.firmware.map(item => [item.key, firmwareByRole.get(item.role).bytes])),
+    signal: emulatorAbort.signal,
+    programBytes,
+    programFilename: result.filename,
+    ddi1: cpc464Ddi1Required() && $("#cpcDdi1Toggle").checked,
+    audio,
+    onError: error => {
+      if (emulatorDialog.open) emulatorDialog.close();
+      renderDiagnostics([{ level: "error", message: error.message }], "Run failed", "error");
+    },
+    ...adapterOptions
+  });
+  if (!emulatorDialog.open) {
+    instance.exit();
+    return false;
+  }
+  emulatorInstance = instance;
+  renderDiagnostics(result.diagnostics || [], `${adapter.title} started`, "success", {
+    name: result.filename || "Cassette ready",
+    detail: `${Number(result.bytes || programBytes.byteLength).toLocaleString()} bytes`
+  });
+  return true;
 }
 
 async function runBuild() {
@@ -710,60 +839,167 @@ async function runBuild() {
 
 async function runProgram() {
   const adapter = selectedRunAdapter();
-  if (!adapter || isBusy) return;
-  if (!selectedRomBytes) {
-    romInput.click();
+  if (!adapter || isBusy || (cpc464Ddi1Required() && !$("#cpcDdi1Toggle").checked)) return;
+  if (!adapter.firmware.every(item => firmwareByRole.has(item.role))) {
+    await chooseSavedRom(true);
     return;
   }
   const request = buildRequest();
   if (!request) return;
+  const electronAudio = adapter.model === "electron-os-basic2" ? createElectronAudio() : null;
+  let audioTransferred = false;
   beginBuild("Building and starting…");
   try {
     const result = await convertProgram(request);
-    const programBytes = decodeBuildBytes(result);
-    disposeEmulator();
-    emulatorHost.textContent = "Starting local emulator…";
-    emulatorDialog.showModal();
-    const instance = await adapter.run({
-      host: emulatorHost,
-      romBytes: selectedRomBytes,
-      programBytes
-    });
-    if (!emulatorDialog.open) {
-      instance.exit();
-      return;
-    }
-    emulatorInstance = instance;
-    renderDiagnostics(result.diagnostics, "Program running in Spectrum 48K", "success", {
-      name: result.filename || "TAP ready",
-      detail: `${Number(result.bytes || 0).toLocaleString()} bytes`
-    });
+    const programBytes = adapter.decodeProgram ? adapter.decodeProgram(result) : decodeBuildBytes(result);
+    audioTransferred = await launchAdapter(adapter, result, programBytes, electronAudio) && !!electronAudio;
   } catch (error) {
+    if (error.name === "AbortError") return;
     if (emulatorDialog.open) emulatorDialog.close();
     renderDiagnostics(error.diagnostics?.length ? error.diagnostics : [{ level: "error", message: error.message }], "Run failed", "error");
   } finally {
+    if (electronAudio && !audioTransferred) electronAudio.close();
     endBuild();
   }
 }
 
-async function loadSelectedRom(file) {
-  if (!file) return;
+async function selectMissingFirmware(adapter) {
+  for (let index = 0; index < adapter.firmware.length; index++) {
+    const profile = adapter.firmware[index];
+    if (firmwareByRole.has(profile.role)) continue;
+    const selected = await romPicker.choose(catalog.csrfToken, {
+      ...profile, firmwareStep: index + 1, firmwareTotal: adapter.firmware.length
+    });
+    if (!selected) return false;
+    firmwareByRole.set(profile.role, selected);
+    updateBuildControls();
+  }
+  return true;
+}
+
+async function runMasterUef(file) {
+  const adapter = machine?.id === "BBCMASTER" ? findRunAdapter(machine, "bbc") : null;
+  if (!adapter || isBusy) return;
   try {
-    if (file.size !== 16384) {
-      selectedRomBytes = null;
-      throw new Error("Choose a 16 KiB ZX Spectrum 48K ROM file. The ROM must be obtained separately.");
+    if (!file.name.toLowerCase().endsWith(".uef")) {
+      throw new Error("Choose a BBC Master UEF cassette image.");
     }
-    selectedRomBytes = new Uint8Array(await file.arrayBuffer());
-    showToast("ROM loaded for this tab only; it was not uploaded or saved.");
-    await runProgram();
+    if (!file.size || file.size > MAX_UEF_BYTES) {
+      throw new Error("The UEF cassette must be between 1 byte and 64 MiB.");
+    }
+    const tapeBytes = new Uint8Array(await file.arrayBuffer());
+    if (!adapter.firmware.every(item => firmwareByRole.has(item.role))) {
+      const selected = await selectMissingFirmware(adapter);
+      if (!selected) return;
+    }
+    beginBuild("Loading cassette…");
+    await launchAdapter(adapter, {
+      filename: file.name,
+      bytes: tapeBytes.byteLength,
+      diagnostics: []
+    }, tapeBytes);
+  } catch (error) {
+    if (error.name === "AbortError") return;
+    if (emulatorDialog.open) emulatorDialog.close();
+    renderDiagnostics([{ level: "error", message: error.message }], "UEF Run failed", "error");
+  } finally {
+    if (isBusy) endBuild();
+  }
+}
+
+async function chooseMasterDfsDisk(file) {
+  const adapter = machine?.id === "BBCMASTER" ? findRunAdapter(machine, "bbc") : null;
+  if (!adapter || isBusy) return;
+  try {
+    const filename = file.name;
+    const extension = filename.toLowerCase().split(".").pop();
+    if (!["ssd", "dsd"].includes(extension)) {
+      throw new Error("Choose a BBC Master DFS .ssd or .dsd disk image.");
+    }
+    if (!file.size || file.size > MAX_DFS_BYTES) {
+      throw new Error("The DFS disk image must be between 1 byte and 400 KiB.");
+    }
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const catalogue = inspectBbcMasterDfsDisk(bytes, filename);
+    if (!adapter.firmware.every(item => firmwareByRole.has(item.role))) {
+      const selected = await selectMissingFirmware(adapter);
+      if (!selected) return;
+    }
+    pendingMasterDisk = { bytes, filename, catalogue };
+    masterDfsProgram.replaceChildren(...catalogue.files.map(fileEntry => {
+      const option = document.createElement("option");
+      option.value = fileEntry.path;
+      option.textContent = fileEntry.path;
+      return option;
+    }));
+    $("#masterDfsDiskName").textContent = `${filename} · ${catalogue.title}`;
+    masterDfsDialog.showModal();
+    masterDfsProgram.focus();
+  } catch (error) {
+    if (error.name === "AbortError") return;
+    renderDiagnostics([{ level: "error", message: error.message }], "DFS Run failed", "error");
+  }
+}
+
+async function runMasterDfsProgram() {
+  const adapter = machine?.id === "BBCMASTER" ? findRunAdapter(machine, "bbc") : null;
+  const pending = pendingMasterDisk;
+  if (!adapter || !pending || isBusy) return;
+  const diskProgram = masterDfsProgram.value;
+  if (!pending.catalogue.files.some(fileEntry => fileEntry.path === diskProgram)) {
+    renderDiagnostics([{ level: "error", message: "Choose a file from the DFS disk catalogue." }], "DFS Run failed", "error");
+    return;
+  }
+  masterDfsDialog.close();
+  pendingMasterDisk = null;
+  beginBuild("Loading DFS disk…");
+  try {
+    await launchAdapter(adapter, {
+      filename: pending.filename,
+      bytes: pending.bytes.byteLength,
+      diagnostics: []
+    }, pending.bytes, null, {
+      run: adapter.runDfs,
+      diskProgram
+    });
+  } catch (error) {
+    if (error.name === "AbortError") return;
+    if (emulatorDialog.open) emulatorDialog.close();
+    renderDiagnostics([{ level: "error", message: error.message }], "DFS Run failed", "error");
+  } finally {
+    if (isBusy) endBuild();
+  }
+}
+
+async function chooseSavedRom(runAfterSelection = false) {
+  if (!catalog || isBusy) return;
+  try {
+    const profiles = selectedRunAdapter()?.firmware || firmwareProfiles[machine?.id] || [];
+    if (!profiles.length) {
+      showToast("Firmware management is not yet available for this computer.");
+      return;
+    }
+    for (let index = 0; index < profiles.length; index++) {
+      const profile = profiles[index];
+      if (runAfterSelection && firmwareByRole.has(profile.role)) continue;
+      const selected = await romPicker.choose(catalog.csrfToken, {
+        ...profile, firmwareStep: index + 1, firmwareTotal: profiles.length
+      });
+      if (!selected) return;
+      firmwareByRole.set(profile.role, selected);
+      if (profile.role === "spectrum48") selectedRomBytes = selected.bytes;
+      updateBuildControls();
+    }
+    showToast("Saved ROM selected. You can reuse it on later visits.");
+    if (runAfterSelection) await runProgram();
   } catch (error) {
     renderDiagnostics([{ level: "error", message: error.message }], "ROM not loaded", "error");
-  } finally {
-    romInput.value = "";
   }
 }
 
 function disposeEmulator() {
+  emulatorAbort?.abort();
+  emulatorAbort = null;
   if (emulatorInstance) {
     emulatorInstance.exit();
     emulatorInstance = null;
@@ -812,6 +1048,57 @@ function openLocalFile(file) {
   fileInput.value = "";
 }
 
+async function showLibrary() {
+  libraryDialog.showModal();
+  librarySelect.replaceChildren();
+  librarySelect.disabled = true;
+  libraryImport.disabled = true;
+  $("#libraryStatus").textContent = "Loading local library…";
+  try {
+    const files = await loadLibrary();
+    for (const file of files) {
+      const option = document.createElement("option");
+      option.value = file.filename;
+      option.textContent = file.filename;
+      librarySelect.append(option);
+    }
+    librarySelect.disabled = !files.length;
+    libraryImport.disabled = !files.length;
+    $("#libraryStatus").textContent = files.length
+      ? `${files.length} BASIC files available.`
+      : "No .bas files found. Add files to the library folder, then reopen this window.";
+  } catch (error) {
+    $("#libraryStatus").textContent = error.message;
+  }
+}
+
+async function importLibraryFile() {
+  if (libraryLoading || !librarySelect.value) return;
+  libraryLoading = true;
+  libraryImport.disabled = true;
+  librarySelect.disabled = true;
+  try {
+    const file = await loadLibraryFile(librarySelect.value);
+    if (file.source.includes("\0") || bytesLength(file.source) > (catalog?.maxSourceBytes || MAX_SOURCE_BYTES)) {
+      throw new Error("That library file is not valid BASIC text within the editor size limit.");
+    }
+    if (!libraryDialog.open || !confirmReplace(`“${file.filename}” from the library`)) return;
+    filenameInput.value = file.filename.split("/").pop();
+    const normalized = file.source.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+    setSource(normalized, { baseline: normalized, dirty: false });
+    resetOutput();
+    libraryDialog.close();
+    showToast(`Opened ${file.filename} from the library.`);
+    source.focus();
+  } catch (error) {
+    $("#libraryStatus").textContent = error.message;
+  } finally {
+    libraryLoading = false;
+    libraryImport.disabled = false;
+    librarySelect.disabled = false;
+  }
+}
+
 function saveSource() {
   downloadText(source.value, sourceFilename());
   baseline = source.value;
@@ -824,6 +1111,7 @@ function changeMachine() {
   const next = currentMachine();
   if (!next) return;
   machine = next;
+  $("#cpcDdi1Toggle").checked = false;
   language = createLanguage(machine);
   fillFormats();
   $("#languageLabel").textContent = machine.name;
@@ -839,6 +1127,7 @@ function changeMachine() {
   storeDraft();
   updateStatus();
   resetOutput();
+  syntaxChecker.schedule(0);
 }
 
 function handleEditorKeydown(event) {
@@ -883,6 +1172,7 @@ source.addEventListener("input", () => {
   storeDraft();
   completionDismissed = false;
   refreshCompletions();
+  syntaxChecker.schedule();
 });
 source.addEventListener("scroll", syncEditor, { passive: true });
 source.addEventListener("click", () => {
@@ -922,14 +1212,37 @@ formatSelect.addEventListener("change", () => {
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(draft)); } catch {}
   }
 });
+$("#cpcDdi1Toggle").addEventListener("change", updateBuildControls);
 filenameInput.addEventListener("input", storeDraft);
 $("#tapeName").addEventListener("input", storeDraft);
 $("#diskName").addEventListener("input", storeDraft);
-$("#commodoreCaseToggle").addEventListener("change", storeDraft);
-$("#labelsToggle").addEventListener("change", storeDraft);
+$("#commodoreCaseToggle").addEventListener("change", () => { storeDraft(); syntaxChecker.schedule(0); });
+$("#labelsToggle").addEventListener("change", () => { storeDraft(); syntaxChecker.schedule(0); });
 convertButton.addEventListener("click", runBuild);
 runButton.addEventListener("click", runProgram);
-romInput.addEventListener("change", () => loadSelectedRom(romInput.files?.[0]));
+$("#runUefButton").addEventListener("click", () => $("#masterUefInput").click());
+$("#masterUefInput").addEventListener("change", event => {
+  const file = event.currentTarget.files?.[0];
+  event.currentTarget.value = "";
+  if (file) runMasterUef(file);
+});
+$("#masterUefInput").addEventListener("cancel", event => {
+  event.currentTarget.value = "";
+});
+$("#runDfsButton").addEventListener("click", () => $("#masterDfsInput").click());
+$("#masterDfsInput").addEventListener("change", event => {
+  const file = event.currentTarget.files?.[0];
+  event.currentTarget.value = "";
+  if (file) chooseMasterDfsDisk(file);
+});
+$("#masterDfsInput").addEventListener("cancel", event => {
+  event.currentTarget.value = "";
+});
+$("#masterDfsRun").addEventListener("click", runMasterDfsProgram);
+$("#masterDfsClose").addEventListener("click", () => masterDfsDialog.close());
+$("#masterDfsCancel").addEventListener("click", () => masterDfsDialog.close());
+masterDfsDialog.addEventListener("close", () => { pendingMasterDisk = null; });
+$("#romManageButton").addEventListener("click", () => chooseSavedRom());
 $("#emulatorClose").addEventListener("click", () => emulatorDialog.close());
 emulatorDialog.addEventListener("close", disposeEmulator);
 emulatorDialog.addEventListener("click", event => {
@@ -953,6 +1266,10 @@ wrapDialog.addEventListener("close", () => {
 });
 $("#newButton").addEventListener("click", newSource);
 $("#openButton").addEventListener("click", () => fileInput.click());
+$("#libraryButton").disabled = false;
+$("#libraryButton").addEventListener("click", showLibrary);
+$("#libraryClose").addEventListener("click", () => libraryDialog.close());
+libraryImport.addEventListener("click", importLibraryFile);
 fileInput.addEventListener("change", () => openLocalFile(fileInput.files?.[0]));
 $("#saveButton").addEventListener("click", saveSource);
 $("#keywordsTab").addEventListener("click", () => selectReference("keywords"));
@@ -962,6 +1279,20 @@ $("#machineReferenceToggle").addEventListener("click", () => {
 });
 $("#helpToggle").addEventListener("click", () => {
   updateMachineReference();
+  const details = document.createElement("details");
+  const summary = document.createElement("summary");
+  summary.textContent = "Emulator coverage for all target computers";
+  const list = document.createElement("ul");
+  list.id = "runCoverageList";
+  for (const item of catalog?.machines || []) {
+    const entry = document.createElement("li");
+    const title = document.createElement("strong");
+    title.textContent = `${item.name} — ${item.runCoverage.status === "available" ? "Run available" : `Phase ${item.runCoverage.phase}: ${item.runCoverage.status}`}. `;
+    entry.append(title, document.createTextNode(item.runCoverage.reason));
+    list.append(entry);
+  }
+  details.append(summary, list);
+  $("#helpDialogContent").append(details);
   $("#helpDialog").showModal();
   $("#helpDialogClose").focus();
 });

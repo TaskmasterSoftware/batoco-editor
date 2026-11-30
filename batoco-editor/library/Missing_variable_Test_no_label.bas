@@ -1,0 +1,1 @@
+100 IF x=xwin AND y=ywin THEN PRINT "HELLO": GO TO subnextlev

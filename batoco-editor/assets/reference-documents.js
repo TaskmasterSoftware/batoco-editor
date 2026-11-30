@@ -17,9 +17,14 @@ const documents = {
   SPECTRUM: {
     title: "ZX Spectrum BASIC notes",
     summary: "Original editor notes for the Sinclair ZX Spectrum target.",
+    example: {
+      source: '10 PRINT "SPECTRUM READY"\n20 PRINT "PRESS RUN"\n',
+      format: "tap",
+      instructions: "Copy this into the editor, select ZX Spectrum and TAP, then click Build & download."
+    },
     manual: {
-      label: "Read the full ZX Spectrum BASIC manual (text)",
-      href: "assets/manuals/zx-spectrum-basic.txt",
+      label: "Read the full ZX Spectrum BASIC manual (HTML)",
+      href: "assets/manuals/zx-spectrum-basic.html",
       rights: "Freely distributable with its permission notice retained.",
       source: "https://worldofspectrum.org/ZXBasicManual/"
     },
@@ -40,9 +45,14 @@ const documents = {
   PLUS3: {
     title: "ZX Spectrum +3 BASIC notes",
     summary: "Original editor notes for the Spectrum +3 target.",
+    example: {
+      source: '10 PRINT "+3 READY"\n20 PRINT "DISK BUILD"\n',
+      format: "dos",
+      instructions: "Copy this into the editor, select ZX Spectrum +3 and +3DOS, then click Build & download."
+    },
     manual: {
-      label: "Read the full ZX Spectrum +3 manual (text)",
-      href: "assets/manuals/zx-spectrum-plus3-manual.txt",
+      label: "Read the full ZX Spectrum +3 manual (HTML)",
+      href: "assets/manuals/zx-spectrum-plus3-manual.html",
       rights: "Amstrad permission to copy and distribute the text is recorded in the source notice.",
       source: "https://worldofspectrum.org/ZXSpectrum128+3Manual/originalreadme.txt"
     },
@@ -63,6 +73,11 @@ const documents = {
   TIMEX: {
     title: "Timex BASIC notes",
     summary: "Original editor notes for the Timex target.",
+    example: {
+      source: '10 PRINT "TIMEX READY"\n20 PRINT "TAPE BUILD"\n',
+      format: "tap",
+      instructions: "Copy this into the editor, select Timex and TAP, then click Build & download."
+    },
     sections: [
       {
         heading: "Dialect",
@@ -80,6 +95,11 @@ const documents = {
   ZX81: {
     title: "ZX81 BASIC notes",
     summary: "Original editor notes for the Sinclair ZX81 target.",
+    example: {
+      source: '10 PRINT "ZX81 READY"\n20 PRINT "LOAD THEN RUN"\n',
+      format: "p",
+      instructions: "Copy this into the editor, select ZX81 and P memory image, then click Build & download. Load the image and start the program manually."
+    },
     sections: [
       {
         heading: "Dialect",
@@ -97,6 +117,11 @@ const documents = {
   ZX80: {
     title: "ZX80 BASIC notes",
     summary: "Original editor notes for the Sinclair ZX80 target.",
+    example: {
+      source: '10 PRINT "ZX80 READY"\n20 PRINT "LOAD THEN RUN"\n',
+      format: "o",
+      instructions: "Copy this into the editor, select ZX80 and O memory image, then click Build & download. Load the image and start the program manually."
+    },
     sections: [
       {
         heading: "Dialect",
@@ -114,6 +139,11 @@ const documents = {
   LAMBDA1: {
     title: "Lambda 8300 BASIC notes",
     summary: "Original editor notes for the Lambda 8300 target.",
+    example: {
+      source: '10 PRINT "LAMBDA READY"\n20 PRINT "LOAD THEN RUN"\n',
+      format: "p",
+      instructions: "Copy this into the editor, select Lambda 8300 and P memory image, then click Build & download. Load the image and start the program manually."
+    },
     sections: [
       {
         heading: "Dialect",
@@ -131,6 +161,11 @@ const documents = {
   LAMBDA2: {
     title: "Lambda 8300 Colour BASIC notes",
     summary: "Original editor notes for the Lambda 8300 Colour target.",
+    example: {
+      source: '10 PRINT "COLOUR READY"\n20 PRINT "LOAD THEN RUN"\n',
+      format: "p",
+      instructions: "Copy this into the editor, select Lambda 8300 Colour and P memory image, then click Build & download. Load the image and start the program manually."
+    },
     sections: [
       {
         heading: "Dialect",
@@ -148,6 +183,11 @@ const documents = {
   NF300: {
     title: "NF300 BASIC notes",
     summary: "Original editor notes for the NF300 target.",
+    example: {
+      source: '10 PRINT "NF300 READY"\n20 PRINT "LOAD THEN RUN"\n',
+      format: "p",
+      instructions: "Copy this into the editor, select NF300 and P memory image, then click Build & download. Load the image and start the program manually."
+    },
     sections: [
       {
         heading: "Dialect",
@@ -165,6 +205,11 @@ const documents = {
   C64: {
     title: "Commodore 64 BASIC V2 notes",
     summary: "Original editor notes for the Commodore 64 target.",
+    example: {
+      source: '10 PRINT "C64 READY"\n20 PRINT "PRG BUILD"\n',
+      format: "prg",
+      instructions: "Copy this into the editor, select Commodore 64 and PRG, then click Build & download."
+    },
     sections: [
       {
         heading: "Dialect",
@@ -190,6 +235,11 @@ const documents = {
   VIC20: {
     title: "Commodore VIC-20 BASIC notes",
     summary: "Original editor notes for the VIC-20 target.",
+    example: {
+      source: '10 PRINT "VIC-20 READY"\n20 PRINT "PRG BUILD"\n',
+      format: "prg",
+      instructions: "Copy this into the editor, select VIC-20 and PRG, then click Build & download."
+    },
     sections: [
       {
         heading: "Dialect and load address",
@@ -209,6 +259,11 @@ const documents = {
   PET: {
     title: "Commodore PET BASIC 2.0 notes",
     summary: "Original editor notes for the PET BASIC 2.0 target.",
+    example: {
+      source: '10 PRINT "PET READY"\n20 PRINT "PRG BUILD"\n',
+      format: "prg",
+      instructions: "Copy this into the editor, select PET BASIC 2.0 and PRG, then click Build & download."
+    },
     sections: [
       {
         heading: "Choose the matching dialect",
@@ -228,6 +283,11 @@ const documents = {
   CBM: {
     title: "Commodore PET/CBM BASIC 4.0 notes",
     summary: "Original editor notes for the BASIC 4.0 target.",
+    example: {
+      source: '10 PRINT "CBM READY"\n20 PRINT "PRG BUILD"\n',
+      format: "prg",
+      instructions: "Copy this into the editor, select PET/CBM BASIC 4.0 and PRG, then click Build & download."
+    },
     sections: [
       {
         heading: "Choose the matching dialect",
@@ -247,6 +307,11 @@ const documents = {
   PLUS4: {
     title: "Commodore Plus/4 BASIC 3.5 notes",
     summary: "Original editor notes for the Commodore Plus/4 target.",
+    example: {
+      source: '10 PRINT "PLUS/4 READY"\n20 PRINT "PRG BUILD"\n',
+      format: "prg",
+      instructions: "Copy this into the editor, select Plus/4 and PRG, then click Build & download."
+    },
     sections: [
       {
         heading: "Dialect and load address",
@@ -266,6 +331,11 @@ const documents = {
   C128: {
     title: "Commodore 128 BASIC 7.0 notes",
     summary: "Original editor notes for the Commodore 128 target.",
+    example: {
+      source: '10 PRINT "C128 READY"\n20 PRINT "PRG BUILD"\n',
+      format: "prg",
+      instructions: "Copy this into the editor, select Commodore 128 and PRG, then click Build & download."
+    },
     sections: [
       {
         heading: "Dialect and load address",
@@ -285,6 +355,11 @@ const documents = {
   NEXT: {
     title: "ZX Spectrum Next BASIC notes",
     summary: "Original editor notes for the experimental Spectrum Next target.",
+    example: {
+      source: '10 PRINT "NEXT TEST"\n20 PRINT "EXPERIMENTAL BUILD"\n',
+      format: "dos",
+      instructions: "Copy this into the editor, select Spectrum Next and +3DOS, then click Build & download. This only tests the experimental converter path; it is not reliable Next BASIC output."
+    },
     sections: [
       {
         heading: "Experimental support",
@@ -301,6 +376,31 @@ const documents = {
   }
 };
 
-export function getReferenceDocument(machineId) {
-  return documents[machineId] || null;
+export function getReferenceDocument(machineId, machine = null) {
+  if (documents[machineId]) return documents[machineId];
+  if (!machine || machine.id !== machineId) return null;
+  const formats = Array.isArray(machine.formats) ? machine.formats : [];
+  const format = formats[0];
+  return {
+    title: `${machine.name} BASIC notes`,
+    summary: machine.description || `BATOCO converter notes for ${machine.name}.`,
+    example: format ? {
+      source: machine.sample || '10 PRINT "READY"\n',
+      format: format.id,
+      instructions: `Copy this sample, select ${machine.name} and ${format.name}, then click Build & download.`
+    } : null,
+    sections: [
+      {
+        heading: "Dialect and support",
+        paragraphs: [machine.description || `BATOCO includes converter support for ${machine.name}.`]
+      },
+      {
+        heading: "Build formats",
+        paragraphs: [formats.length
+          ? `The editor offers ${formats.map(item => item.name).join(", ")} for this target.`
+          : (machine.warning || "This machine is listed for reference, but no build format is currently available.")]
+      },
+      ...sharedGuidance
+    ]
+  };
 }

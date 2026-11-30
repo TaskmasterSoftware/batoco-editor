@@ -26,8 +26,42 @@ export async function loadCatalog(signal) {
   return payload;
 }
 
-export async function convertProgram({ catalog, source, machine, format, filename, tapeName, labels, signal }) {
-  const response = await fetch(`${API_BASE}?action=convert`, {
+export async function loadLibrary(signal) {
+  const response = await fetch(`${API_BASE}?action=library`, {
+    method: "GET",
+    headers: { Accept: "application/json" },
+    credentials: "same-origin",
+    cache: "no-store",
+    signal
+  });
+  const { payload } = await readJSON(response);
+  if (!response.ok) throw new Error(payload?.error || `Library request failed (${response.status}).`);
+  if (!payload || !Array.isArray(payload.files)) {
+    throw new Error("The local BASIC library returned an invalid file list.");
+  }
+  return payload.files;
+}
+
+export async function loadLibraryFile(filename, signal) {
+  const query = new URLSearchParams({ action: "library", file: filename });
+  const response = await fetch(`${API_BASE}?${query}`, {
+    method: "GET",
+    headers: { Accept: "application/json" },
+    credentials: "same-origin",
+    cache: "no-store",
+    signal
+  });
+  const { payload } = await readJSON(response);
+  if (!response.ok || payload?.ok !== true || typeof payload.file?.source !== "string") {
+    throw new Error(payload?.error || `Could not open ${filename} from the library.`);
+  }
+  return payload.file;
+}
+
+async function requestProgram(action, {
+  catalog, source, machine, format, filename, tapeName, diskName, commodoreSwapCase, labels, signal
+}) {
+  const response = await fetch(`${API_BASE}?action=${action}`, {
     method: "POST",
     credentials: "same-origin",
     headers: {
@@ -35,16 +69,31 @@ export async function convertProgram({ catalog, source, machine, format, filenam
       "Accept": "application/json",
       "X-CSRF-Token": catalog.csrfToken || ""
     },
-    body: JSON.stringify({ source, machine, format, filename, tapeName, labels }),
+    body: JSON.stringify({ source, machine, format, filename, tapeName, diskName, commodoreSwapCase, labels }),
     signal
   });
   const { payload } = await readJSON(response);
   if (!response.ok || payload?.ok !== true) {
-    const error = new Error(payload?.error || `Build failed (${response.status}).`);
+    const error = new Error(payload?.error || `Program check failed (${response.status}).`);
     error.diagnostics = Array.isArray(payload?.diagnostics) ? payload.diagnostics : [];
     throw error;
   }
   return payload;
+}
+
+export function convertProgram(options) {
+  return requestProgram("convert", options);
+}
+
+export async function checkProgram(options) {
+  try {
+    return await requestProgram("check", options);
+  } catch (error) {
+    if (error.diagnostics?.length) {
+      return { ok: false, diagnostics: error.diagnostics, error: error.message };
+    }
+    throw error;
+  }
 }
 
 export function downloadBase64(payload) {

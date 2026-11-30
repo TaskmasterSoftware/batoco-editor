@@ -1,1 +1,9 @@
 /generated-artifacts/
+*.[rR][oO][mM]
+*.[bB][iI][nN]
+/batoco-editor/roms/*
+!/batoco-editor/roms/*/
+/batoco-editor/roms/*/*
+!/batoco-editor/roms/*/.gitkeep
+!/batoco-editor/roms/README.txt
+!/batoco-editor/roms/.htaccess

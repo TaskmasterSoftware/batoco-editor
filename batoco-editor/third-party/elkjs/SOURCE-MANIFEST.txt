@@ -1,0 +1,16 @@
+Upstream https://github.com/dmcoles/elkjs
+Revision ff123355407f79a91f808e31222dcca5d51ea87f
+Licence GPL-2.0-only (see LICENSE)
+
+Included from upstream:
+src/processor.js
+src/memory.js
+src/sheila.js
+src/display.js
+src/keyboard.js
+README.md
+LICENSE
+batoco-loader.js
+
+No ROMs, UEF files, program samples, UI dependencies, remote loaders, fonts,
+or binaries from upstream are included.

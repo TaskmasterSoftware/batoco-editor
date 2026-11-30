@@ -19,8 +19,36 @@ function editorRemoveDirectory(string $directory): void
     @rmdir($directory);
 }
 
+/** Build an uncompressed ZIP with only PHP's core string/CRC functions. */
+function editorBuildZip(array $files): string
+{
+    $body = '';
+    $directory = '';
+    $count = 0;
+    foreach ($files as $name => $data) {
+        if (!is_string($name) || !preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/D', $name)
+            || !is_string($data)) {
+            throw new RuntimeException('The converter returned an invalid bundled output file.');
+        }
+        $nameBytes = $name;
+        $size = strlen($data);
+        $crc = (int) sprintf('%u', crc32($data));
+        $offset = strlen($body);
+        $body .= pack('VvvvvvVVVvv', 0x04034b50, 20, 0, 0, 0, 0, $crc,
+            $size, $size, strlen($nameBytes), 0).$nameBytes.$data;
+        $directory .= pack('VvvvvvvVVVvvvvvVV', 0x02014b50, 20, 20, 0, 0, 0, 0,
+            $crc, $size, $size, strlen($nameBytes), 0, 0, 0, 0, 0, $offset).$nameBytes;
+        $count++;
+    }
+    $directoryOffset = strlen($body);
+    $body .= $directory;
+    $body .= pack('VvvvvVVv', 0x06054b50, 0, 0, $count, $count,
+        strlen($directory), $directoryOffset, 0);
+    return $body;
+}
+
 /** No user-supplied path, PHP code or command is evaluated or executed. */
-function editorConvert(array $request): array
+function editorConvert(array $request, bool $diagnosticsOnly = false): array
 {
     foreach (['source', 'machine', 'format', 'filename'] as $field) {
         if (!isset($request[$field]) || !is_string($request[$field])) {
@@ -81,7 +109,15 @@ function editorConvert(array $request): array
     }
     $tapeName = $request['tapeName'] ?? '';
     $isD64 = $machine['id'] === 'C64' && $format['id'] === 'd64';
-    $nameLimit = $isD64 ? 16 : 10;
+    $nameLimit = $isD64 ? 16 : ([
+        'ACORNATOM' => 13,
+        'ORIC1' => 17, 'ATMOS' => 17,
+    ][$machine['id']] ?? 10);
+    if (in_array($machine['id'], ['ATARIBASICA', 'ATARIBASICB', 'ATARIBASICC', 'ATARI400',
+        'ATARI800', 'ATARI600XL', 'ATARI800XLB', 'ATARI800XLC', 'ATARI65XE', 'ATARI130XE',
+        'ATARI800XE', 'ATARIXEGS'], true)) {
+        $nameLimit = 255;
+    }
     if (!is_string($tapeName) || !preg_match('/^[A-Za-z0-9 _.-]{0,'.$nameLimit.'}$/D', $tapeName)) {
         throw new InvalidArgumentException(($isD64 ? 'D64 program name' : 'Tape name')
             .' must be up to '.$nameLimit.' simple letters, digits, spaces, dots, underscores or hyphens.');
@@ -120,18 +156,26 @@ function editorConvert(array $request): array
         if (file_put_contents($input, $source) !== strlen($source)) {
             throw new RuntimeException('Unable to write temporary source.');
         }
-        $defaultExtension = ['SPECTRUM' => 'tap', 'TIMEX' => 'tap', 'C64' => 'prg',
+        $defaultExtension = [
+            'bbc' => 'bbc', 'atom' => 'bin', 'msx' => 'bas', 'atari' => 'bas',
+            'bas' => 'bas', 'dsk' => 'dsk', 'cdt' => 'cdt',
+            'tap' => 'tap', 'raw' => 'bin',
+        ][$format['id']] ?? (['SPECTRUM' => 'tap', 'TIMEX' => 'tap', 'C64' => 'prg',
             'VIC20' => 'prg', 'PET' => 'prg', 'CBM' => 'prg', 'PLUS4' => 'prg', 'C128' => 'prg',
-            'PLUS3' => 'bas', 'NEXT' => 'bas', 'ZX80' => 'o'][$machine['id']] ?? 'p';
+            'PLUS3' => 'bas', 'NEXT' => 'bas', 'ZX80' => 'o'][$machine['id']] ?? 'p');
         if ($isD64) {
             $defaultExtension = 'd64';
         }
-        $output = $directory.DIRECTORY_SEPARATOR.'output.'.$defaultExtension;
+        // Keep native cassette/disk names related to the user's source filename,
+        // while using a simple basename safe for every bundled serializer and ZIP.
+        $outputStem = preg_replace('/[^A-Za-z0-9._-]/', '_', $stem);
+        $output = $directory.DIRECTORY_SEPARATOR.$outputStem.'.'.$defaultExtension;
         $args = ['batoco.php', $input, '-m', $machine['id'], '-o', $output];
         if ($tapeName !== '' && (!$isCommodore || $isD64)) {
             array_push($args, '-n', $tapeName);
         }
-        $flags = ['tzx' => '-z', 'wav' => '-w', 'd64' => '-d', 'raw' => '-r'];
+        $flags = ['tzx' => '-z', 'wav' => '-w', 'd64' => '-d', 'raw' => '-r',
+            'dsk' => '-dsk', 'cdt' => '-cdt'];
         if (isset($flags[$format['id']])) {
             $args[] = $flags[$format['id']];
         }
@@ -173,21 +217,54 @@ function editorConvert(array $request): array
                 $diagnostics[] = ['level' => 'warning', 'message' => $match[1]];
             }
         }
-        $finalOutput = $GLOBALS['parseOptions']->outputFilename;
-        if (dirname($finalOutput) !== $directory || !is_file($finalOutput)) {
-            throw new RuntimeException('The converter did not produce an output file.');
+        if ($diagnosticsOnly) {
+            return ['ok' => true, 'diagnostics' => $diagnostics];
         }
-        clearstatcache(true, $finalOutput);
-        if (filesize($finalOutput) > 64 * 1024 * 1024) {
-            throw new LengthException('Generated output exceeds the 64 MiB download limit.');
+        $outputFiles = $GLOBALS['parseOptions']->outputFiles ?? [$GLOBALS['parseOptions']->outputFilename];
+        if (!is_array($outputFiles) || !$outputFiles) {
+            throw new RuntimeException('The converter did not report its output files.');
         }
-        $binary = file_get_contents($finalOutput);
-        if ($binary === false || $binary === '') {
-            throw new RuntimeException('The converter returned an empty output file.');
+        $artifacts = [];
+        $totalBytes = 0;
+        foreach ($outputFiles as $path) {
+            if (!is_string($path) || dirname($path) !== $directory || !is_file($path)) {
+                throw new RuntimeException('The converter did not produce an output file.');
+            }
+            clearstatcache(true, $path);
+            $size = filesize($path);
+            $totalBytes += $size;
+            if ($totalBytes > 64 * 1024 * 1024) {
+                throw new LengthException('Generated output exceeds the 64 MiB download limit.');
+            }
+            $contents = file_get_contents($path);
+            if ($contents === false || $contents === '') {
+                throw new RuntimeException('The converter returned an empty output file.');
+            }
+            $artifacts[basename($path)] = $contents;
         }
-        return ['ok' => true, 'filename' => $stem.'.'.$format['extension'],
-            'mime' => $format['id'] === 'wav' ? 'audio/wav' : 'application/octet-stream',
-            'bytes' => strlen($binary), 'data' => base64_encode($binary), 'diagnostics' => $diagnostics];
+        $multiple = count($artifacts) > 1;
+        $binary = $multiple ? editorBuildZip($artifacts) : reset($artifacts);
+        if (strlen($binary) > 64 * 1024 * 1024) {
+            throw new LengthException('Generated download exceeds the 64 MiB limit.');
+        }
+        $extension = $multiple ? 'zip' : $format['extension'];
+        $runProgram = [];
+        // Acorn cassette runners receive their native tape image without changing
+        // the paired program/tape download ZIP. Model B still loads native .bbc.
+        if (in_array($machine['id'], ['BBCMICRO', 'BBCMASTER', 'ELECTRON'], true) && $format['id'] === 'bbc') {
+            foreach ($artifacts as $name => $contents) {
+                $artifactExtension = strtolower(pathinfo($name, PATHINFO_EXTENSION));
+                if (in_array($machine['id'], ['BBCMASTER', 'ELECTRON'], true) && $artifactExtension === 'uef') {
+                    $runProgram = ['runTape' => ['data' => base64_encode($contents)]];
+                } elseif ($machine['id'] !== 'ELECTRON' && $artifactExtension === 'bbc') {
+                    $runProgram = ['runProgram' => ['data' => base64_encode($contents)]];
+                }
+            }
+        }
+        return array_merge(['ok' => true, 'filename' => $stem.'.'.$extension,
+            'mime' => $multiple ? 'application/zip' : ($format['id'] === 'wav' ? 'audio/wav' : 'application/octet-stream'),
+            'bytes' => strlen($binary), 'data' => base64_encode($binary),
+            'artifacts' => array_keys($artifacts), 'diagnostics' => $diagnostics], $runProgram);
     } finally {
         while (ob_get_level() > $baseLevel) {
             ob_end_clean();

@@ -2,10 +2,13 @@
 import os
 from pathlib import Path
 import tempfile
+from urllib.parse import parse_qs, urlparse
+import zipfile
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
 BASE = os.environ.get("BATOCO_TEST_URL") or "https://" + os.environ["REPLIT_DEV_DOMAIN"]
+GITHUB_ISSUE_URL = "https://github.com/TaskmasterSoftware/batoco-editor/issues/new"
 checks = 0
 
 
@@ -19,42 +22,149 @@ with sync_playwright() as playwright, tempfile.TemporaryDirectory() as temp:
     browser = playwright.chromium.launch(executable_path="/repl/tools/bin/chromium",
         headless=True, args=["--no-sandbox", "--disable-dev-shm-usage"])
     context = browser.new_context(accept_downloads=True, viewport={"width": 1440, "height": 1000})
+    context.route(GITHUB_ISSUE_URL + "**", lambda route: route.fulfill(
+        status=200, content_type="text/html", body="<title>GitHub issue preview</title>"))
     page = context.new_page()
     errors = []
     external = []
     page.on("pageerror", lambda error: errors.append(str(error)))
-    page.on("request", lambda req: external.append(req.url) if not req.url.startswith(BASE) else None)
+    page.on("request", lambda req: external.append(req.url)
+            if not req.url.startswith(BASE) and not req.url.startswith(GITHUB_ISSUE_URL) else None)
     page.goto(BASE, wait_until="networkidle")
     page.locator("#source:not([disabled])").wait_for()
+
+    def check_c64_layout(width, height):
+        page.set_viewport_size({"width": width, "height": height})
+        metrics = page.evaluate("""async () => {
+          const dialog = document.querySelector("#emulatorDialog");
+          const host = document.querySelector("#emulatorHost");
+          dialog.showModal();
+          host.classList.add("commodore-emulator-host");
+          const frame = document.createElement("iframe");
+          frame.title = "Commodore 64 BASIC emulator";
+          frame.style.cssText = "width:100%;height:100%;border:0;display:block";
+          frame.src = new URL("./assets/emulator/c64/index.html", location.href).href;
+          host.replaceChildren(frame);
+          await new Promise((resolve, reject) => {
+            frame.addEventListener("load", resolve, {once:true});
+            frame.addEventListener("error", reject, {once:true});
+          });
+          await new Promise(requestAnimationFrame);
+          const doc = frame.contentDocument;
+          const children = [...doc.querySelectorAll("main > *")];
+          const result = {
+            hostOverflow: getComputedStyle(host).overflow,
+            hostScroll: host.scrollHeight - host.clientHeight,
+            dialogScroll: dialog.scrollHeight - dialog.clientHeight,
+            innerScroll: Math.max(
+              doc.documentElement.scrollHeight - doc.documentElement.clientHeight,
+              doc.body.scrollHeight - doc.body.clientHeight
+            ),
+            innerContentFits: children.every(el => el.getBoundingClientRect().bottom <= frame.clientHeight + 1)
+          };
+          dialog.close();
+          frame.remove();
+          host.classList.remove("commodore-emulator-host");
+          return result;
+        }""")
+        check(metrics["hostOverflow"] == "hidden", "C64 emulator host still scrolls")
+        check(metrics["hostScroll"] <= 1, "C64 emulator host content exceeds its viewport")
+        check(metrics["dialogScroll"] <= 1, "C64 emulator dialog needs an extra scrollbar")
+        check(metrics["innerScroll"] <= 1, "C64 emulator iframe still scrolls internally")
+        check(metrics["innerContentFits"], "C64 emulator instructions do not fit below the screen")
+
+    check_c64_layout(1440, 1000)
+    check_c64_layout(402, 874)
+    page.set_viewport_size({"width": 1440, "height": 1000})
     check("HELLO" in page.locator("#source").input_value(), "Catalog sample missing")
     check(page.locator("#highlightLayer .token-keyword").count() > 0, "Highlighting missing")
+    initial_source = page.locator("#source").input_value()
+    page.locator("#source").fill('10 PRINT "OK"\n10 PRINT "DUPLICATE"\n')
+    page.wait_for_function("document.querySelector('#syntaxStatus').textContent.includes('1 potential issue')")
+    check(page.locator("#highlightLayer .syntax-error-line").count() == 1,
+          "Syntax check did not highlight the offending source line")
+    check(not page.locator("#convertButton").is_disabled(),
+          "Soft syntax errors incorrectly blocked Build & download")
+    conditional_syntax = ('10 PRINT "ACTIVE"\n#!machine:C64\nNOT A NUMBERED LINE\n'
+                          '#!end-machine:\n')
+    page.locator("#source").fill(conditional_syntax)
+    page.wait_for_function("document.querySelector('#syntaxStatus').textContent.includes('no issues found')")
+    check(page.locator("#highlightLayer .syntax-error-line").count() == 0,
+          "Code for another machine was checked or highlighted")
+    page.locator("#machineSelect").select_option("C64")
+    page.wait_for_function("document.querySelector('#syntaxStatus').textContent.includes('1 potential issue')")
+    check(page.locator("#highlightLayer .syntax-error-line").count() == 1,
+          "Changing machine did not check its conditional block")
+    check("Line 3:" in page.locator("#syntaxIssues").inner_text(),
+          "Conditional syntax error was not mapped to its editor line")
+    page.locator("#machineSelect").select_option("SPECTRUM")
+    page.locator("#source").fill(initial_source)
+    page.wait_for_function("document.querySelector('#syntaxStatus').textContent.includes('no issues found')")
+    page.locator("#libraryButton").click()
+    page.locator("#librarySelect:not([disabled])").wait_for()
+    check(page.locator("#librarySelect option").count() == 50, "Library picker did not list uploaded files")
+    page.locator("#librarySelect").select_option("Games/asteroids.bas")
+    page.locator("#libraryImport").click()
+    page.wait_for_function("!document.querySelector('#libraryDialog').open")
+    expected = (ROOT / "batoco-editor/library/Games/asteroids.bas").read_text()
+    check(page.locator("#source").input_value() == expected, "Nested library import changed the BASIC source")
+    check(page.locator("#filename").input_value() == "asteroids.bas", "Library filename was not updated")
+    page.locator("#source").fill('10 PRINT "KEEP MY EDITS"\n')
+    page.locator("#libraryButton").click()
+    page.locator("#librarySelect:not([disabled])").wait_for()
+    page.locator("#librarySelect").select_option("PRINT_Test_labels.bas")
+    page.once("dialog", lambda dialog: dialog.dismiss())
+    page.locator("#libraryImport").click()
+    page.wait_for_function("!document.querySelector('#libraryImport').disabled")
+    check("KEEP MY EDITS" in page.locator("#source").input_value(), "Cancelled library import lost unsaved edits")
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.locator("#libraryImport").click()
+    page.wait_for_function("!document.querySelector('#libraryDialog').open")
+    check(page.locator("#source").input_value() == (ROOT / "batoco-editor/library/PRINT_Test_labels.bas").read_text(),
+          "Confirmed import did not normalize CRLF source")
+    page.evaluate("localStorage.clear()")
+    page.reload(wait_until="networkidle")
+    page.locator("#source:not([disabled])").wait_for()
     check(not page.locator("#machineWarning").is_visible(), "Hidden warnings visible for Spectrum")
     check(not page.locator("#runButton").is_disabled(), "Spectrum TAP Run adapter was not enabled")
     page.locator("#formatSelect").select_option("tzx")
     check(page.locator("#runButton").is_disabled(), "Unsupported Spectrum TZX Run format was enabled")
     page.locator("#formatSelect").select_option("tap")
     page.locator("#machineSelect").select_option("C64")
-    check(page.locator("#runButton").is_disabled(), "Unsupported C64 Run adapter was enabled")
+    check(not page.locator("#runButton").is_disabled(), "C64 PRG Run adapter was not enabled")
     check(page.locator("#commodoreCaseGroup").is_visible(), "Commodore lowercase option did not appear")
     check(page.locator("#tapeNameGroup").is_hidden(), "Tape name was shown for a Commodore PRG")
     page.locator("#formatSelect").select_option("d64")
+    check(page.locator("#runButton").is_disabled(), "Unsupported C64 D64 Run was enabled")
     check(page.locator("#diskNameGroup").is_visible(), "C64 D64 disk-name field did not appear")
     check(page.locator("#tapeNameLabel").inner_text() == "D64 program name", "D64 program-name label was not updated")
     page.locator("#machineSelect").select_option("VIC20")
     check(page.locator("#formatSelect option").evaluate_all("(els) => els.map(e => e.value)") == ["prg", "raw"],
           "VIC-20 output formats wrong")
     check(page.locator("#commodoreCaseGroup").is_visible(), "VIC-20 lowercase option was hidden")
+    check(not page.locator("#runButton").is_disabled(), "Verified VIC-20 PRG Run adapter was unavailable")
+    page.locator("#formatSelect").select_option("raw")
+    check(page.locator("#runButton").is_disabled(), "VIC-20 raw output incorrectly enabled Run")
+    page.locator("#formatSelect").select_option("prg")
+    page.locator("#machineSelect").select_option("PLUS4")
+    check(not page.locator("#runButton").is_disabled(), "Verified Plus/4 PRG Run was unavailable")
+    page.locator("#formatSelect").select_option("raw")
+    check(page.locator("#runButton").is_disabled(), "Plus/4 raw output incorrectly enabled Run")
+    page.locator("#formatSelect").select_option("prg")
     page.locator("#machineSelect").select_option("SPECTRUM")
+    page.locator("#runButton").click()
+    page.locator("#romDialog").wait_for(state="visible")
     with page.expect_file_chooser() as chooser_info:
-        page.locator("#runButton").click()
+        page.locator("#romUploadButton").click()
     chooser_info.value.set_files({
         "name": "not-a-rom.rom",
         "mimeType": "application/octet-stream",
         "buffer": b"not a ROM"
     })
-    page.wait_for_function("document.querySelector('#outputTitle').textContent === 'ROM not loaded'")
-    check("16 KiB" in page.locator("#diagnostics").inner_text(), "Run did not reject an incorrectly sized ROM")
+    page.wait_for_function("document.querySelector('#romStatus').textContent.includes('16 KiB')")
+    check("16 KiB" in page.locator("#romStatus").inner_text(), "Run did not reject an incorrectly sized ROM")
     check(page.locator("#emulatorDialog").is_hidden(), "Invalid ROM opened the emulator")
+    page.locator("#romClose").click()
     page.add_script_tag(url="/assets/emulator/jsspeccy/jsspeccy.js")
     check(page.evaluate("typeof window.JSSpeccy === 'function'"), "Bundled JSSpeccy runtime did not load locally")
     original_source = page.locator("#source").input_value()
@@ -65,8 +175,8 @@ with sync_playwright() as playwright, tempfile.TemporaryDirectory() as temp:
           "Manual rights notice missing")
     spectrum_manual = page.locator("#machineReferenceContent a", has_text="full ZX Spectrum BASIC manual")
     check(spectrum_manual.count() == 1, "Spectrum manual link was not shown")
-    check(spectrum_manual.get_attribute("href").endswith("assets/manuals/zx-spectrum-basic.txt"),
-          "Spectrum manual link did not point to the local bundled text")
+    check(spectrum_manual.get_attribute("href").endswith("assets/manuals/zx-spectrum-basic.html"),
+          "Spectrum manual link did not point to the local HTML reader")
     check(page.locator("#machineReferenceContent a", has_text="source and permission notice").count() == 1,
           "Spectrum manual permission source was not linked")
     page.locator("#source").fill('10 PRINT "REFERENCE CHECK"\n')
@@ -92,8 +202,52 @@ with sync_playwright() as playwright, tempfile.TemporaryDirectory() as temp:
     page.locator("#helpToggle").click()
     check(page.locator("#helpDialog").is_visible(), "Separate Help view did not open")
     check("Using the editor" in page.locator("#helpDialog").inner_text(), "Help instructions missing")
-    check("Run currently supports ZX Spectrum TAP" in page.locator("#helpDialog").inner_text(), "Run requirements were omitted from Help")
+    check("Run supports Spectrum 48K TAP, C64, unexpanded VIC-20 and Plus/4 BASIC PRGs" in page.locator("#helpDialog").inner_text(),
+          "Run requirements were omitted from Help")
+    check("open a prefilled GitHub issue" in page.locator("#helpDialog").inner_text(),
+          "Help omitted the issue-report workflow")
     check("Commodore 64 BASIC V2 notes" in page.locator("#helpDialog").inner_text(), "Help view did not use selected machine notes")
+    examples = page.evaluate("""async () => {
+      const { getReferenceDocument } = await import('./assets/reference-documents.js');
+      const catalog = await (await fetch('./api.php?action=catalog')).json();
+      const failures = [];
+      for (const machine of catalog.machines) {
+        const document = getReferenceDocument(machine.id, machine);
+        const example = document?.example;
+        if (!machine.formats.length) continue;
+        if (!example?.source || !example.format || !example.instructions) {
+          failures.push(`${machine.id}: missing example or build instructions`);
+          continue;
+        }
+        if (!machine.formats.some(format => format.id === example.format)) {
+          failures.push(`${machine.id}: example format is not available`);
+          continue;
+        }
+        const response = await fetch('./api.php?action=convert', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': catalog.csrfToken },
+          body: JSON.stringify({
+            source: example.source, machine: machine.id, format: example.format, filename: 'example.bas'
+          })
+        });
+        const result = await response.json();
+        if (!response.ok || result.ok !== true || result.bytes <= 0) {
+          failures.push(`${machine.id}/${example.format}: ${result.error || 'empty conversion'}`);
+        }
+      }
+      return { count: catalog.machines.length, failures };
+    }""")
+    check(examples["count"] == 40 and not examples["failures"],
+          "Machine examples did not all build: " + repr(examples["failures"]))
+    for machine_id in ["SPECTRUM", "PLUS3", "TIMEX", "ZX81", "ZX80", "LAMBDA1",
+                       "LAMBDA2", "NF300", "C64", "VIC20", "PET", "CBM", "PLUS4",
+                       "C128", "NEXT"]:
+        page.locator("#machineSelect").select_option(machine_id)
+        side_example = page.locator("#machineReferenceContent .machine-example-code").inner_text()
+        help_example = page.locator("#helpDialogContent .machine-example-code").inner_text()
+        check(bool(side_example.strip()), f"{machine_id} example missing from adjacent notes")
+        check(help_example == side_example, f"{machine_id} example missing or different in Help")
     page.locator("#helpDialogDone").click()
     check(page.locator("#helpDialog").is_hidden(), "Help view did not close")
     page.locator("#machineReferenceToggle").click()
@@ -104,11 +258,46 @@ with sync_playwright() as playwright, tempfile.TemporaryDirectory() as temp:
     check(page.evaluate("""async () => {
       const { getReferenceDocument } = await import('./assets/reference-documents.js');
       const catalog = await (await fetch('./api.php?action=catalog')).json();
-      return catalog.machines.every(machine => Boolean(getReferenceDocument(machine.id)));
+      return catalog.machines.every(machine => Boolean(getReferenceDocument(machine.id, machine)));
     }"""), "A catalog machine has no local reference document")
+    check(page.evaluate("""async () => {
+      const { createLanguage } = await import('./assets/language.js');
+      const catalog = await (await fetch('./api.php?action=catalog')).json();
+      return [['BBCMASTER','MOD','MODE'],['CPC6128','GRA','GRAPHICS'],
+        ['ATARI800XLC','SETC','SETCOLOR'],['ATMOS','STO','STORE'],['ACORNATOM','FOU','FOUT']]
+        .every(([id,prefix,keyword]) => {
+          const text='10 '+prefix;
+          const language=createLanguage(catalog.machines.find(m=>m.id===id));
+          return language.complete(text,text.length)?.items.includes(keyword)
+            && !language.complete('10 PRINT "MOD',13);
+        });
+    }"""), "New-family keywords were hidden by legacy completion hints")
+    for machine_id in ["BBCMASTER", "ACORNATOM", "MSX2", "ATMOS", "ATARI800XLC", "CPC6128"]:
+        preserved = page.locator("#source").input_value()
+        page.locator("#machineSelect").select_option(machine_id)
+        check(page.locator("#source").input_value() == preserved, machine_id + " changed source on selection")
+        check(page.locator("#runButton").is_enabled() == (machine_id == "BBCMASTER"),
+              machine_id + " Run availability does not match verified machine support")
+        check(page.locator("#convertButton").is_enabled(), machine_id + " disabled supported builds")
+    page.locator("#machineSelect").select_option("ATARI800XL")
+    check(page.locator("#convertButton").is_disabled(), "Ambiguous Atari 800XL enabled Build")
+    check("Revision B" in page.locator("#warningText").inner_text(), "Atari 800XL revision guidance missing")
+    page.locator("#machineSelect").select_option("BBCMASTER")
+    page.locator("#source").fill('10 PRINT "BROWSER BBC"\n20 GOTO 10\n')
+    with page.expect_download() as pending:
+        page.locator("#convertButton").click()
+    bundle = pending.value
+    bundle_path = Path(temp) / "bbc-download.zip"
+    bundle.save_as(bundle_path)
+    check(bundle.suggested_filename.endswith(".zip"), "BBC browser download has wrong extension")
+    with zipfile.ZipFile(bundle_path) as archive:
+        check(archive.testzip() is None and {Path(name).suffix for name in archive.namelist()} == {".bbc", ".uef"},
+              "BBC browser download lost its paired output")
+    page.locator("#machineSelect").select_option("SPECTRUM")
     sample = '10 PRINT "BROWSER CHECK"\n20 GOTO 10\n'
     local = Path(temp) / "opened.bas"
     local.write_text(sample)
+    page.once("dialog", lambda dialog: dialog.accept())
     page.locator("#fileInput").set_input_files(str(local))
     page.wait_for_function("document.querySelector('#source').value.includes('BROWSER CHECK')")
     check(page.locator("#source").input_value() == sample, "Local file content changed")
@@ -218,7 +407,7 @@ with sync_playwright() as playwright, tempfile.TemporaryDirectory() as temp:
     wrap_button.click()
     check(page.locator("#wrapDialog").is_visible(), "Machine picker did not open")
     check("Lines 2–2" in page.locator("#wrapLineSummary").inner_text(), "Partial selection did not expand to its complete line")
-    check(page.locator("#wrapMachineOptions input").count() == 15, "Machine picker did not use the complete converter catalog")
+    check(page.locator("#wrapMachineOptions input").count() == 40, "Machine picker did not use the complete converter catalog")
     c64_option = page.locator('#wrapMachineOptions input[value="C64"]')
     spectrum_option = page.locator('#wrapMachineOptions input[value="SPECTRUM"]')
     check(c64_option.is_checked(), "Current machine was not preselected")
@@ -284,7 +473,10 @@ with sync_playwright() as playwright, tempfile.TemporaryDirectory() as temp:
     check("source-size limit" in page.locator("#toastRegion").inner_text(), "Oversize wrap did not explain the size limit")
     check(page.locator("#source").input_value() == near_limit_source, "Oversize wrap changed the source")
     page.locator("#wrapDialogCancel").click()
-    page.locator("#source").fill('PRINT "NO NUMBER"')
+    page.locator("#source").evaluate(
+        "(el, value) => { el.value=value; el.dispatchEvent(new Event('input', {bubbles:true})); }",
+        'PRINT "NO NUMBER"')
+    page.wait_for_function("document.querySelector('#dirtyMark').classList.contains('visible')")
     page.locator("#convertButton").click()
     page.wait_for_function("document.querySelector('#outputTitle').textContent === 'Build failed'")
     check("line" in page.locator("#diagnostics").inner_text().lower(), "Actual converter error missing")
@@ -294,7 +486,8 @@ with sync_playwright() as playwright, tempfile.TemporaryDirectory() as temp:
         dialog.dismiss()
     page.on("dialog", reject_dialog)
     page.locator("#newButton").click()
-    check(len(dialogs) == 1 and page.locator("#source").input_value() == 'PRINT "NO NUMBER"', "New silently discarded source")
+    check(len(dialogs) == 1 and page.locator("#source").input_value() == 'PRINT "NO NUMBER"',
+          "New silently discarded source")
     page.remove_listener("dialog", reject_dialog)
     # Directly inspect both scroll offsets after an actual user scroll.
     long_source = '10 PRINT "' + "X" * 240 + '"\n' + "\n".join(f"{i * 10} PRINT {i}" for i in range(2, 90))
@@ -330,5 +523,85 @@ with sync_playwright() as playwright, tempfile.TemporaryDirectory() as temp:
       return doc.querySelectorAll('.token-string').length===1 &&
         text.includes('ON ERR</span>') && text.includes('TAB(</span>');
     }"""), "String/multiword/function highlighting failed")
-    print(f"Passed {checks} browser checks: open/edit/undo/save, real binary downloads, Run compatibility gating, target changes, errors, drafts, scroll alignment and mobile.")
+    page.locator("#machineSelect").select_option("VIC20")
+    page.locator("#source").fill('10 PRINT "REPORT_PRIVATE_SOURCE_DO_NOT_INCLUDE"')
+    report_button = page.locator("#issueReportToggle")
+    check(report_button.get_attribute("aria-label") == "Report an issue", "Issue reporting control is not accessible")
+    check(page.locator(".issue-report-trigger-label").is_hidden(),
+          "Mobile issue-report control caused the header label to overflow")
+    report_button.click()
+    report_dialog = page.locator("#issueReportDialog")
+    check(report_dialog.is_visible(), "Issue report dialog did not open")
+    check("VIC20" in page.locator("#issueReportContext").inner_text(), "Issue report omitted the selected machine")
+    check("Run available: yes" in page.locator("#issueReportContext").inner_text(),
+          "Issue report did not show the verified VIC-20 PRG adapter")
+    check("ROM bytes" in report_dialog.inner_text()
+          and "Nothing is sent until you review and submit the issue on GitHub" in report_dialog.inner_text()
+          and "you may need to sign in" in report_dialog.inner_text(),
+          "Issue report did not explain its privacy and delivery behavior")
+    page.locator("#issueCategory").select_option("input")
+    page.locator("#issueSummary").fill("Keyboard did not accept the expected key")
+    page.locator("#issueSteps").fill("1. Select VIC-20.\\n2. Upload the matching firmware roles.\\n3. Start the test.")
+    preview_text = page.locator("#issueReportContext").inner_text()
+    check("Keyboard did not accept the expected key" in preview_text
+          and "Start the test." in preview_text,
+          "Issue report preview did not show the complete tester report")
+    check("REPORT_PRIVATE_SOURCE_DO_NOT_INCLUDE" not in preview_text
+          and "not-a-rom.rom" not in preview_text,
+          "Issue report preview exposed BASIC source or a ROM filename")
+    page.evaluate("window.__originalWindowOpen = window.open; window.open = () => null")
+    page.locator("#issueReportSend").click()
+    check("could not be opened" in page.locator("#issueReportStatus").inner_text(),
+          "Blocked GitHub handoff did not show a failure message")
+    check(page.locator("#issueReportFallback").is_visible()
+          and page.locator("#issueReportFallback").get_attribute("href").startswith(GITHUB_ISSUE_URL + "?"),
+          "Blocked GitHub handoff did not offer the direct issue-form link")
+    check("Keyboard did not accept the expected key" in page.locator("#issueReportContext").inner_text(),
+          "Blocked GitHub handoff lost the report preview")
+    page.evaluate("window.open = window.__originalWindowOpen; delete window.__originalWindowOpen")
+    with page.expect_popup() as popup_info:
+        page.locator("#issueReportSend").click()
+    github_page = popup_info.value
+    github_page.wait_for_load_state("domcontentloaded")
+    github_url = github_page.url
+    check(github_url.startswith(GITHUB_ISSUE_URL + "?"),
+          "Continue to GitHub did not open the selected Issues destination")
+    github_query = parse_qs(urlparse(github_url).query)
+    github_body = github_query.get("body", [""])[0]
+    check("Keyboard did not accept the expected key" in github_body
+          and "Computer: Commodore VIC-20 (VIC20)" in github_body,
+          "GitHub issue form did not receive the previewed report")
+    check("REPORT_PRIVATE_SOURCE_DO_NOT_INCLUDE" not in github_body
+          and "not-a-rom.rom" not in github_body,
+          "GitHub issue form exposed BASIC source or a ROM filename")
+    check("Submit new issue" in page.locator("#issueReportStatus").inner_text()
+          and "remains here" in page.locator("#issueReportStatus").inner_text(),
+          "Issue report did not confirm the final GitHub submit step or retain the report")
+    check("Keyboard did not accept the expected key" in page.locator("#issueReportContext").inner_text(),
+          "Opening GitHub cleared the report preview")
+    github_page.close()
+    with page.expect_download() as download_info:
+        page.locator("#issueReportForm button[type=submit]").click()
+    report_path = download_info.value.path()
+    report_text = Path(report_path).read_text()
+    check("Computer: Commodore VIC-20 (VIC20)" in report_text, "Downloaded report omitted machine identity")
+    check("Output format:" in report_text and "Run available: yes" in report_text,
+          "Downloaded report omitted output or Run context")
+    check("Issue type: Keyboard or input" in report_text and "Steps to reproduce:" in report_text,
+          "Downloaded report omitted tester notes")
+    check("REPORT_PRIVATE_SOURCE_DO_NOT_INCLUDE" not in report_text,
+          "Downloaded issue report leaked BASIC source")
+    check("ROM filenames or ROM bytes" in report_text
+          and "only sent if you submit the issue on GitHub" in report_text,
+          "Downloaded report omitted privacy or delivery notice")
+    check(download_info.value.suggested_filename.endswith(".txt"), "Issue report did not download as text")
+    page.locator("#issueReportCancel").click()
+    check(not report_dialog.is_visible(), "Issue report cancel did not close the dialog")
+    check(page.evaluate("document.activeElement.id") == "issueReportToggle", "Issue report close did not restore focus")
+    report_button.click()
+    page.locator("#issueReportClose").click()
+    check(not report_dialog.is_visible(), "Issue report close button did not close the dialog")
+    check(not external, "Issue report made an external request: " + repr(external))
+    check(not errors, "JavaScript errors after issue report: " + repr(errors))
+    print(f"Passed {checks} browser checks: editor flows, ROM/run compatibility, issue-report download/privacy, errors, drafts and mobile.")
     browser.close()

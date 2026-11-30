@@ -3,6 +3,7 @@ import base64
 import concurrent.futures
 import http.cookiejar
 import json
+import io
 import os
 from pathlib import Path
 import shutil
@@ -13,6 +14,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 checks = 0
@@ -62,7 +64,9 @@ with tempfile.TemporaryDirectory(prefix="batoco-release-test-") as root:
             raise RuntimeError("Temporary PHP server did not start")
         check(status == 200 and b"Program editor" in body, "Subfolder editor did not load")
         for asset in ["assets/app.js", "assets/language.js", "assets/api.js", "assets/editor.css", "assets/reference-documents.js",
-                      "assets/manuals/zx-spectrum-basic.txt", "assets/manuals/zx-spectrum-plus3-manual.txt"]:
+                      "assets/manuals/zx-spectrum-basic.txt", "assets/manuals/zx-spectrum-plus3-manual.txt",
+                      "assets/manuals/zx-spectrum-basic.html", "assets/manuals/zx-spectrum-plus3-manual.html",
+                      "assets/manuals/reader.css", "assets/manuals/reader.js"]:
             check(request(asset)[0] == 200, "Subfolder asset failed: " + asset)
         check(b"freely distributable" in request("assets/manuals/zx-spectrum-basic.txt")[2],
               "Spectrum manual redistribution notice missing from bundle")
@@ -73,7 +77,34 @@ with tempfile.TemporaryDirectory(prefix="batoco-release-test-") as root:
         check("no-store" in headers["Cache-Control"], "Catalog session token should not be cached")
         catalog = json.loads(body)
         token = catalog["csrfToken"]
-        check(len(catalog["machines"]) == 15, "Catalog machine list wrong")
+        check(len(catalog["machines"]) == 40, "Catalog machine list wrong")
+        status, headers, body = request("api.php?action=library")
+        library = json.loads(body)["files"]
+        check(status == 200 and len(library) == 50, "Library did not list the 50 supplied BASIC files")
+        check("no-store" in headers["Cache-Control"], "Library should refresh without caching")
+        check(any(item["filename"] == "Games/SuperBreakout.bas" for item in library),
+              "Nested Games files were not listed")
+        for item in library:
+            status, _, body = request("api.php?action=library&file=" + urllib.parse.quote(item["filename"]))
+            opened = json.loads(body)["file"]
+            original = (ROOT / "batoco-editor/library" / item["filename"]).read_bytes().decode("utf-8")
+            check(status == 200 and opened["source"] == original, "Library file content changed: " + item["filename"])
+        for name in ["../api.php", "/etc/passwd", "Games/../../api.php", "absent.bas", "README.txt", "Games\\asteroids.bas"]:
+            check(request("api.php?action=library&file=" + urllib.parse.quote(name))[0] == 422,
+                  "Library accepted an invalid file: " + name)
+        check(request("api.php?action=library&file[]=test.bas")[0] == 422, "Array library filename accepted")
+        check(request("api.php?action=library", b"{}")[0] == 405, "Library accepted POST")
+        library_root = Path(root) / "batoco-editor/library"
+        (library_root / "too-large.bas").write_bytes(b"A" * 65537)
+        check(request("api.php?action=library&file=too-large.bas")[0] == 413, "Oversized library file accepted")
+        (library_root / "binary.bas").write_bytes(b"A\x00B")
+        check(request("api.php?action=library&file=binary.bas")[0] == 422, "Binary library file accepted")
+        (library_root / "link.bas").symlink_to(library_root / "PRINT_Test_labels.bas")
+        (library_root / "linked-games").symlink_to(library_root / "Games", target_is_directory=True)
+        listed = json.loads(request("api.php?action=library")[2])["files"]
+        check(not any(item["filename"].startswith(("link.bas", "linked-games/")) for item in listed),
+              "Library followed symbolic links")
+        check(request("api.php?action=library&file=link.bas")[0] == 422, "Library opened a symbolic link")
         program = {"source": '10 PRINT "SUBFOLDER"\n', "machine": "SPECTRUM", "format": "tap", "filename": "subfolder.bas"}
         data = json.dumps(program).encode()
         check(request("api.php?action=convert", data)[0] == 403, "Missing CSRF token accepted")
@@ -81,6 +112,22 @@ with tempfile.TemporaryDirectory(prefix="batoco-release-test-") as root:
         check(request("api.php?action=convert")[0] == 405, "Conversion GET accepted")
         check(request("api.php?action=convert", data, token, "text/plain")[0] == 415, "Non-JSON body accepted")
         check(request("api.php?action=convert", b"{", token)[0] == 422, "Invalid JSON accepted")
+        check(request("api.php?action=check")[0] == 405, "Syntax check GET accepted")
+        check(request("api.php?action=check", data)[0] == 403, "Syntax check without CSRF token accepted")
+        conditional_check = {
+            **program,
+            "source": '#!machine:SPECTRUM\n10 PRINT "ACTIVE"\n#!end-machine:\n'
+                '#!machine:C64\nNOT A NUMBERED LINE\n#!end-machine:\n',
+        }
+        status, _, body = request("api.php?action=check", json.dumps(conditional_check).encode(), token)
+        checked = json.loads(body)
+        check(status == 200 and checked["ok"] and "data" not in checked,
+              "Advisory syntax check failed or returned a compiled download")
+        invalid_check = {**program, "source": '10 PRINT "ACTIVE"\n10 PRINT "DUPLICATE"\n'}
+        status, _, body = request("api.php?action=check", json.dumps(invalid_check).encode(), token)
+        checked = json.loads(body)
+        check(status == 422 and checked["diagnostics"][0]["level"] == "error",
+              "Advisory syntax check did not return converter errors")
         status, _, body = request("api.php?action=convert", data, token)
         result = json.loads(body)
         check(status == 200 and result["ok"], "Subfolder conversion failed")
@@ -90,6 +137,23 @@ with tempfile.TemporaryDirectory(prefix="batoco-release-test-") as root:
         check(headers["Content-Type"] == "application/octet-stream", "Binary MIME type wrong")
         check(headers["Content-Disposition"] == 'attachment; filename="subfolder.tap"', "Binary filename wrong")
         check(int(headers["Content-Length"]) == len(body), "Binary Content-Length wrong")
+        for machine, format_id, members in [
+            ("BBCMICRO", "bbc", ["subfolder.bbc", "subfolder.uef"]),
+            ("BBCMASTER", "bbc", ["subfolder.bbc", "subfolder.uef"]),
+            ("ACORNATOM", "atom", ["subfolder.bin", "subfolder.uef"]),
+            ("MSX2", "msx", ["subfolder.bas", "subfolder.cas"]),
+            ("ATARI800XLC", "atari", ["subfolder.bas", "subfolder.cas"]),
+        ]:
+            payload = json.dumps({**program, "machine": machine, "format": format_id}).encode()
+            status, headers, body = request("api.php?action=convert&download=1", payload, token)
+            check(status == 200 and headers["Content-Type"] == "application/zip",
+                  machine + " paired download failed")
+            check(headers["Content-Disposition"] == 'attachment; filename="subfolder.zip"',
+                  machine + " ZIP download filename wrong")
+            with zipfile.ZipFile(io.BytesIO(body)) as archive:
+                check(archive.testzip() is None and archive.namelist() == members,
+                      machine + " ZIP is corrupt or lost an output")
+                check(all(archive.read(name) for name in members), machine + " ZIP contains empty output")
         commodore = {
             "source": '10 print "hello world"\n', "machine": "VIC20", "format": "prg",
             "filename": "vic20.bas", "commodoreSwapCase": True,
