@@ -3,12 +3,26 @@ import { prepareAcornElectron } from "../../../third-party/elkjs/batoco-loader.j
 
 const canvas = document.querySelector("#screen");
 const soundToggle = document.querySelector("#soundToggle");
+const soundVolume = document.querySelector("#soundVolume");
+const soundVolumeValue = document.querySelector("#soundVolumeValue");
 const soundHelp = document.querySelector("#soundHelp");
+const cassetteStatus = document.querySelector("#cassetteStatus");
 let machine, channel, timer, received = false, stopped = false;
 let outputHookInstalled = false;
 let lastSoundMode = null, lastSoundFreq = null, soundMuted = false;
 
 const send = (type, extra = {}) => parent.postMessage({ type, channel, ...extra }, location.origin);
+
+function describeCassette(metrics) {
+  const bytes = Number(metrics.tapeBytesDelivered || 0).toLocaleString();
+  if (!metrics.tapeLoaded) return "Cassette is not mounted.";
+  if (metrics.tapeFinished) {
+    return `Cassette playback complete — ${bytes} bytes delivered. BASIC may still be loading.`;
+  }
+  if (metrics.tapeMotorOn) return `Cassette playing — ${bytes} bytes delivered.`;
+  if (metrics.tapeBytesDelivered > 0) return `Cassette paused — ${bytes} bytes delivered.`;
+  return "Cassette ready — waiting for the Electron OS to start playback.";
+}
 
 function stop() {
   stopped = true;
@@ -30,12 +44,20 @@ window.addEventListener("message", event => {
     if (event.data.id !== "ELECTRON" || event.data.format !== "uef") {
       throw new Error("The Electron runner requires an Electron UEF cassette image.");
     }
+    const initialVolume = Number.isFinite(event.data.audioVolume) &&
+      event.data.audioVolume >= 0 && event.data.audioVolume <= 1
+      ? Math.round(event.data.audioVolume * 100)
+      : 100;
+    soundVolume.value = String(initialVolume);
+    soundVolumeValue.textContent = `${initialVolume}%`;
+    soundVolume.setAttribute("aria-valuetext", `${initialVolume}%`);
     machine = prepareAcornElectron({ ...event.data, tapeBytes: event.data.programBytes });
     soundToggle.disabled = !event.data.audioAvailable;
+    soundVolume.disabled = !event.data.audioAvailable;
     soundToggle.textContent = event.data.audioAvailable ? "Sound on" : "Sound unavailable";
     if (!event.data.audioAvailable) soundToggle.setAttribute("aria-label", "Sound unavailable");
     soundHelp.textContent = event.data.audioAvailable
-      ? "Sound starts with Run. Click Sound on to mute it."
+      ? "Sound starts with Run. Adjust Electron volume or click Sound on to mute it."
       : event.data.audioMessage || "Audio output is not available in this browser.";
     canvas.focus();
     let announced = false;
@@ -70,7 +92,7 @@ window.addEventListener("message", event => {
           send("batoco-machine-started");
         }
         if (machine.frameCount % 10 === 0) {
-          send("batoco-electron-metrics", {
+          const metrics = {
             frameCount: machine.frameCount,
             soundMode: machine.sheila.soundMode,
             soundFreq: machine.sheila.soundFreq,
@@ -90,7 +112,9 @@ window.addEventListener("message", event => {
             wrch: Array.from(machine.memory.readRam(0x20e, 2)),
             screenAddress: machine.sheila.getScreenAddress(),
             unsupportedOpcodes: machine.cpu.getUnknownOpcodes()
-          });
+          };
+          cassetteStatus.textContent = describeCassette(metrics);
+          send("batoco-electron-metrics", { ...metrics, tapeStatus: cassetteStatus.textContent });
         }
       } catch (error) {
         fail(error);
@@ -111,6 +135,14 @@ soundToggle.addEventListener("click", () => {
     ? "Electron sound is muted. Click Sound muted to enable it."
     : "Electron sound is on. Click Sound on to mute it.";
   send("batoco-electron-mute", { muted: soundMuted });
+});
+
+soundVolume.addEventListener("input", () => {
+  if (soundVolume.disabled || stopped) return;
+  const percent = soundVolume.valueAsNumber;
+  soundVolumeValue.textContent = `${percent}%`;
+  soundVolume.setAttribute("aria-valuetext", `${percent}%`);
+  send("batoco-electron-volume", { volume: percent / 100 });
 });
 
 canvas.addEventListener("keydown", event => {

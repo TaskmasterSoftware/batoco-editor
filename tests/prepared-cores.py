@@ -52,6 +52,7 @@ with tempfile.TemporaryDirectory(prefix="batoco-core-check-") as temp:
             page.goto(base, wait_until="networkidle")
             results = page.evaluate("""async () => {
               const { createPendingRunCore, validationStatus } = await import('./assets/emulator/zx84/cores.js');
+              const catalog = await (await fetch('api.php?action=catalog')).json();
               const results = [];
               for (const [id, size] of [['VIC20', 20480], ['PLUS4',65536], ['C128',73728], ['ZX80',4096], ['ZX81',8192]]) {
                 const machine = createPendingRunCore(id);
@@ -74,6 +75,27 @@ with tempfile.TemporaryDirectory(prefix="batoco-core-check-") as temp:
                 machine.destroy?.();
                 results.push(id);
               }
+              for (const [id,model] of [
+                ['TC2048','tc2048'],['TS1500','ts1500'],['TK85','ts1500'],
+                ['TK90','zx48k'],['TK95','zx48k']
+              ]) {
+                const machine=createPendingRunCore(id);
+                if(machine.model!==model)throw new Error(id+' did not use its documented hardware profile');
+                machine.tick();
+                if(machine.frameNumber!==1)throw new Error(id+' did not execute a CPU frame');
+                machine.destroy();
+                results.push(id+' ('+model+' profile)');
+              }
+              const {findRunAdapter}=await import('./assets/emulator-adapters.js');
+              for(const [id,formats] of [
+                ['TC2048',['tap','tzx','wav','raw']],['TS1500',['p','wav']]
+              ]){
+                const target=catalog.machines.find(item=>item.id===id);
+                for(const format of formats){
+                  if(!findRunAdapter(target,format))
+                    throw new Error(id+'/'+format+' was advertised without a matching Run adapter');
+                }
+              }
               for (const id of ['PET','CBM','LAMBDA1','LAMBDA2','NF300','NEXT']) {
                 let rejected=false;
                 try { createPendingRunCore(id); } catch { rejected=true; }
@@ -87,7 +109,6 @@ with tempfile.TemporaryDirectory(prefix="batoco-core-check-") as temp:
               }
               timexPal.destroy();timexNtsc.destroy();
               const { inspectVic20Prg, prepareVic20Program } = await import('./assets/vic20-loader.js');
-              const catalog = await (await fetch('api.php?action=catalog')).json();
               const response = await fetch('api.php?action=convert', {
                 method:'POST',
                 headers:{'Content-Type':'application/json','X-CSRF-Token':catalog.csrfToken},
@@ -204,7 +225,7 @@ with tempfile.TemporaryDirectory(prefix="batoco-core-check-") as temp:
                 exrom:new Uint8Array(8192).fill(0x72)};
               const preparedTimex=await prepareMachineProgram({id:'TIMEX',firmware:timexFirmware,
                 programBytes:timexTape,format:'tap',locale:'uk'});
-              if(preparedTimex.verified||preparedTimex.machine.model!=='ts2068'||
+              if(preparedTimex.machine.model!=='ts2068'||
                 preparedTimex.machine.locale!=='uk'||!preparedTimex.machine.services.tape.loaded||
                 preparedTimex.machine.services.tape.blocks.length<1) {
                 throw new Error('Timex tape or exact PAL model was not prepared');
@@ -220,8 +241,45 @@ with tempfile.TemporaryDirectory(prefix="batoco-core-check-") as temp:
               preparedNtsc.exit();
               let badTimexFormat=false;
               try{await prepareMachineProgram({id:'TIMEX',firmware:timexFirmware,
-                programBytes:timexTape,format:'raw'});}catch{badTimexFormat=true;}
+                programBytes:timexTape,format:'csw'});}catch{badTimexFormat=true;}
               if(!badTimexFormat)throw new Error('Timex accepted an unsupported output format');
+              const rawBuildResponse=await fetch('api.php?action=convert',{
+                method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':catalog.csrfToken},
+                body:JSON.stringify({machine:'TIMEX',format:'raw',filename:'timex.bas',
+                  source:'10 PRINT "RAW TIMEX"\\n20 LET A=6*7\\n30 STOP\\n'})
+              });
+              const rawBuild=await rawBuildResponse.json();
+              if(!rawBuildResponse.ok||!rawBuild.ok)throw new Error('Timex raw fixture failed');
+              const rawBytes=Uint8Array.from(atob(rawBuild.data),c=>c.charCodeAt(0));
+              const {prepareSpectrumRawRunTape}=await import('./assets/spectrum-raw-tape.js');
+              const wrapped=prepareSpectrumRawRunTape(rawBytes);
+              const tapView=new DataView(wrapped.buffer);
+              if(tapView.getUint16(0,true)!==19||tapView.getUint16(21,true)!==rawBytes.length+2||
+                wrapped[23]!==0xff||tapView.getUint16(18,true)<1)
+                throw new Error('Raw BASIC was not wrapped in valid standard TAP blocks');
+              const rawPrepared=await prepareMachineProgram({id:'TIMEX',firmware:timexFirmware,
+                programBytes:rawBytes,format:'raw',locale:'uk'});
+              if(rawPrepared.machine.services.tape.blocks.length!==2)
+                throw new Error('Raw Run did not prepare two ROM-loadable TAP blocks');
+              rawPrepared.exit();
+              let malformedRawRejected=false;
+              try{prepareSpectrumRawRunTape(new Uint8Array([0,10,2,0,0xf5,0x80]));}
+              catch{malformedRawRejected=true;}
+              if(!malformedRawRejected)throw new Error('Malformed raw BASIC was accepted');
+              const ts1500WavResponse=await fetch('api.php?action=convert',{
+                method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':catalog.csrfToken},
+                body:JSON.stringify({machine:'TS1500',format:'wav',filename:'ts1500.bas',
+                  source:'10 PRINT "WAV TS1500"\\n20 LET A=6*7\\n30 STOP\\n'})
+              });
+              const ts1500WavBuild=await ts1500WavResponse.json();
+              if(!ts1500WavResponse.ok||!ts1500WavBuild.ok)throw new Error('TS1500 WAV fixture failed');
+              const ts1500Wav=Uint8Array.from(atob(ts1500WavBuild.data),c=>c.charCodeAt(0));
+              const ts1500Prepared=await prepareMachineProgram({id:'TS1500',
+                firmware:{rom:new Uint8Array(8192).fill(0x31)},programBytes:ts1500Wav,format:'wav'});
+              if(!ts1500Prepared.machine.services.tape.loaded||
+                ts1500Prepared.machine.services.tape.blocks.length<1)
+                throw new Error('TS1500 WAV cassette was not mounted');
+              ts1500Prepared.exit();
               for(const role of timex2068Firmware){
                 let rejected=false;
                 try{await prepareMachineProgram({id:'TIMEX',firmware:{...timexFirmware,
@@ -229,20 +287,9 @@ with tempfile.TemporaryDirectory(prefix="batoco-core-check-") as temp:
                 catch{rejected=true;}
                 if(!rejected)throw new Error('Wrong Timex firmware role size accepted: '+role.key);
               }
-              const timexHost=document.createElement('div');document.body.append(timexHost);
-              const timexAbort=new AbortController();
-              const timexWait=runLocalMachine({id:'TIMEX',title:'Timex',host:timexHost,
-                firmware:timexFirmware,programBytes:timexTape,format:'tap',signal:timexAbort.signal});
-              const timexFrame=timexHost.querySelector('iframe');
-              for(let i=0;i<100&&timexFrame?.contentDocument.querySelector('#timexModes')?.getAttribute('aria-hidden')!=='false';i++)
-                await new Promise(r=>setTimeout(r,5));
-              const palButton=timexFrame?.contentDocument.querySelector('[data-locale="uk"]');
-              if(!palButton)throw new Error('Timex region choice did not appear in the local runner');
-              palButton.click();
-              const timexRunner=await timexWait;
-              if(!timexFrame.contentDocument.querySelector('#status').textContent.includes('not been verified'))
-                throw new Error('Timex runner implied firmware-backed BASIC verification');
-              timexAbort.abort();timexRunner.exit();timexHost.remove();
+              // This suite uses synthetic firmware and therefore checks only
+              // Timex core construction. Real BASIC and Run UI are covered by
+              // tests/timex-run.py with a permitted user-supplied ROM.
               for(const id of ['NF300']){
                 const response=await fetch('api.php?action=convert',{
                   method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':catalog.csrfToken},
@@ -324,7 +371,6 @@ with tempfile.TemporaryDirectory(prefix="batoco-core-check-") as temp:
               }
               // Spectrum must also cancel while waiting for onReady, without
               // starting a stale tape after the dialog has already closed.
-              const {findRunAdapter}=await import('./assets/emulator-adapters.js');
               const tapResponse=await fetch('api.php?action=convert',{
                 method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':catalog.csrfToken},
                 body:JSON.stringify({machine:'SPECTRUM',format:'tap',filename:'abort.bas',
@@ -353,13 +399,18 @@ with tempfile.TemporaryDirectory(prefix="batoco-core-check-") as temp:
               }
               return { results, validationStatus, vic20Loader: 'passed' };
             }""")
-            assert results["results"] == ["VIC20", "PLUS4", "C128", "ZX80", "ZX81"]
+            assert results["results"] == [
+                "VIC20", "PLUS4", "C128", "ZX80", "ZX81",
+                "TC2048 (tc2048 profile)", "TS1500 (ts1500 profile)",
+                "TK85 (ts1500 profile)", "TK90 (zx48k profile)", "TK95 (zx48k profile)"
+            ]
             assert results["vic20Loader"] == "passed"
             catalog = page.request.get(base + "api.php?action=catalog").json()
-            assert len(catalog["machines"]) == 40
+            assert len(catalog["machines"]) == 45
             enabled = {m["id"] for m in catalog["machines"] if m["runAdapters"]}
-            assert enabled == {"SPECTRUM", "C64", "VIC20", "PLUS4", "PLUS3", "ZX80", "ZX81", "LAMBDA1", "LAMBDA2", "BBCMICRO", "BBCMASTER", "ELECTRON",
-                               "CPC464", "CPC664", "CPC6128"}, \
+            assert enabled == {"SPECTRUM", "TIMEX", "TC2048", "TS1500",
+                               "C64", "VIC20", "PLUS4", "PLUS3", "ZX80", "ZX81", "LAMBDA1", "LAMBDA2",
+                               "BBCMICRO", "BBCMASTER", "ELECTRON", "CPC464", "CPC664", "CPC6128"}, \
                 "A Run adapter was enabled without exact firmware-backed checks"
             for m in catalog["machines"]:
                 assert m["runCoverage"]["reason"], f"Missing coverage reason: {m['id']}"
@@ -368,7 +419,7 @@ with tempfile.TemporaryDirectory(prefix="batoco-core-check-") as temp:
                     assert page.locator("#runButton").is_disabled(), m["id"] + " Run was enabled"
                     assert m["runCoverage"]["reason"] in page.locator("#runRequirement").inner_text()
             page.locator("#helpToggle").click()
-            assert page.locator("#runCoverageList li").count() == 40
+            assert page.locator("#runCoverageList li").count() == 45
             assert "undefined" not in page.locator("#runCoverageList").inner_text()
             assert not errors, errors
             assert not remote, remote

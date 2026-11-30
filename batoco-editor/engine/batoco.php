@@ -17,7 +17,8 @@ if (PHP_SAPI !== 'cli' && !defined('BATOCO_LIBRARY_ONLY')) {
 //Run from the command line with: php batoco.php input.txt [options]
 //or call it through a web server (see parseWebOptions() for the accepted parameters).
 
-//Machine types SPECTRUM, NF300, LAMBDA1, LAMBDA2, ZX80, ZX81, TIMEX, PLUS3, NEXT,
+//Machine types SPECTRUM, NF300, LAMBDA1, LAMBDA2, ZX80, ZX81, TIMEX, TC2048, TS1500,
+//TK85, TK90, TK95, PLUS3, NEXT,
 //C64, VIC20, PET, CBM, PLUS4, C128, BBC/Electron/Atom, MSX, Oric, Atari and CPC
 
 global $parseOptions;
@@ -182,7 +183,8 @@ function usageHelp($exitCode = 1) {
     echo "        -l      use labels rather than line numbers.\n";
     echo "        -s      in labels mode, set starting line number.\n";
     echo "Settings Flags\n";
-    echo "        -m      set machine type: SPECTRUM, LAMBDA1, LAMBDA2, ZX80, ZX81, TIMEX, PLUS3, NEXT, NF300, C64, VIC20, PET, CBM, PLUS4, C128\n";
+    echo "        -m      set machine type: SPECTRUM, LAMBDA1, LAMBDA2, ZX80, ZX81, TIMEX, TC2048, TS1500, TK85, TK90, TK95,\n";
+    echo "                PLUS3, NEXT, NF300, C64, VIC20, PET, CBM, PLUS4, C128\n";
     echo "                BBCMODELA, BBCMICRO, BBCMASTER, ELECTRON, ACORNATOM, MSX1, MSX2, ORIC1, ATMOS,\n";
     echo "                ATARIBASICA, ATARIBASICB, ATARIBASICC, ATARI400, ATARI800, ATARI600XL,\n";
     echo "                ATARI800XLB, ATARI800XLC, ATARI65XE, ATARI130XE, ATARI800XE, ATARIXEGS,\n";
@@ -191,9 +193,9 @@ function usageHelp($exitCode = 1) {
     echo "        -n      set Spectrum filename (to be given in tape header).\n";
     echo "        -o      specify output file (default ",DEFAULT_OUTPUT,").\n";
     echo "        -r      output raw headerless file (default is .tap file).\n";
-    echo "        -z      output TZX file (only supported for SPECTRUM and TIMEX).\n";
+    echo "        -z      output TZX file (SPECTRUM, TIMEX, TC2048, TK90, TK95).\n";
     echo "        -f      tokenise the contents of REM statements.\n";
-    echo "        -w      output a WAV recording to play into the EAR socket (SPECTRUM, TIMEX, ZX80, ZX81, LAMBDA).\n";
+    echo "        -w      output a WAV recording to play into the EAR socket (Spectrum, Timex, TK and ZX80/81-family machines).\n";
     echo "        -wr     WAV sample rate, 8000 to 192000 (default 44100).\n";
     echo "        -wi     invert the WAV signal (try this if a machine won't load the tape).\n";
     echo "        -cs     Commodore: lowercase letters in text are the unshifted ones (petcat's way).\n";
@@ -325,11 +327,11 @@ function parseCliOptions($argv, $nextParam, &$parseOptions)
 // r=on                     : output raw headerless file (default is .tap file).
 // 3=on                     : output a +3DOS compatible file (default is .tap file).
 // s=<StartNumber>          : in labels mode, set starting line number
-// m=<Machine>              : machine type (SPECTRUM, LAMBDA1, LAMBDA2, ZX80, ZX81, TIMEX, PLUS3, NEXT, NF300, C64, VIC20, PET, CBM, PLUS4, C128)
+// m=<Machine>              : machine type (SPECTRUM, LAMBDA1, LAMBDA2, ZX80, ZX81, TIMEX, TC2048, TS1500, TK85, TK90, TK95, PLUS3, NEXT, NF300, C64, VIC20, PET, CBM, PLUS4, C128)
 // input=<Input filename>   : Name of the file (in the script's input directory) to read and convert
-// z=on                     : output a TZX file (only support for SPECTRUM or TIMEX)
+// z=on                     : output a TZX file (SPECTRUM, TIMEX, TC2048, TK90 or TK95)
 // f=on                     : Tokenise the contents of REM statements
-// w=on                     : output a WAV recording to play into the machine's EAR socket (SPECTRUM, TIMEX, ZX80, ZX81, LAMBDA)
+// w=on                     : output a WAV recording to play into the machine's EAR socket (Spectrum, Timex, TK and ZX80/81-family machines)
 // wr=<rate>                : WAV sample rate from 8000 to 192000 (default 44100)
 // wi=on                    : invert the WAV signal (try this if a machine won't load the tape)
 // cs=on                    : Commodore only, lowercase letters in text are the unshifted ones (the way petcat does it)
@@ -484,6 +486,7 @@ function normalizeMachineType($machineType)
         Error("Choose -m PET for BASIC 2.0 or -m CBM for BASIC 4.0.");
     $aliases = array(
         "VIC20" => "VIC20", "PLUS4" => "PLUS4", "COMMODORE64" => "C64", "COMMODORE128" => "C128",
+        "TK90X" => "TK90",
         "BBC" => "BBCMICRO", "BBCA" => "BBCMODELA", "BBCMODELA" => "BBCMODELA",
         "BBCMICROA" => "BBCMODELA", "BBCMICRO" => "BBCMICRO", "BBCMASTER" => "BBCMASTER",
         "MASTER" => "BBCMASTER", "MASTER128" => "BBCMASTER", "ACORNELECTRON" => "ELECTRON",
@@ -2192,6 +2195,9 @@ function initArrays(&$keywordArray, &$characterArray, &$controlCodeArray, &$cont
     switch ($parseOptions->machineType)
     {
         case "SPECTRUM" :
+        case "TC2048" :
+        case "TK90" :
+        case "TK95" :
             initSpectrumArrays($keywordArray, $characterArray, $controlCodeArray, $controlCodeValues);
             $parseOptions->subMachine = "SPECTRUM";
             $parseOptions->caseSensitive = true;
@@ -2265,6 +2271,8 @@ function initArrays(&$keywordArray, &$characterArray, &$controlCodeArray, &$cont
             break;
 
         case "ZX81" :
+        case "TS1500" :
+        case "TK85" :
             initZX81Arrays($keywordArray, $characterArray, $controlCodeArray, $controlCodeValues);
             $parseOptions->subMachine = "ZX81";
             $parseOptions->caseSensitive = false;
@@ -2409,12 +2417,17 @@ function checkOutputFile(&$parseOptions)
         {
             case "SPECTRUM" :
             case "TIMEX" :
+            case "TC2048" :
+            case "TK90" :
+            case "TK95" :
                 $parseOptions->outputFilename=$parseOptions->outputFilename.".TAP";
                 break;
             case "PLUS3" :
             case "NEXT" :
                 break;
             case "ZX81" :
+            case "TS1500" :
+            case "TK85" :
             case "NF300" :
             case "LAMBDA1" :
             case "LAMBDA2" :
@@ -2477,12 +2490,14 @@ function checkOutputFile(&$parseOptions)
         {
             case "TAP":
                 if(($parseOptions->machineType !== "SPECTRUM") and ($parseOptions->machineType !== "TIMEX")
+                    and ($parseOptions->machineType !== "TC2048") and ($parseOptions->machineType !== "TK90")
+                    and ($parseOptions->machineType !== "TK95")
                     and ($parseOptions->machineType !== "PLUS3") and ($parseOptions->machineType !== "NEXT")
                     and !isOricMachine($parseOptions->machineType))
                     Warning("Unusal file extension ".$Extension." given for machine type ".$parseOptions->machineType.". Trusting you know best.");
                 break;
             case "TZX":
-                if($parseOptions->machineType !== "SPECTRUM" and $parseOptions->machineType !== "TIMEX")
+                if(!in_array($parseOptions->machineType, ["SPECTRUM", "TIMEX", "TC2048", "TK90", "TK95"], true))
                     Warning("Unusal file extension ".$Extension." given for machine type ".$parseOptions->machineType.". Trusting you know best.");
                 break;
             case "P":
@@ -5150,38 +5165,15 @@ foreach ($basicLines as $CurrentLine)
             //If Timex or Spectrum Next check for ON ERR
             if($parseOptions->machineType == "TIMEX"  or $parseOptions->machineType == "NEXT")
             {
-                if(strcasecmp($TextBuffer2,"ON") == 0)
+                if(strcasecmp($TextBuffer,"ON") == 0 &&
+                    isset($sinclairBasicKeywords["ON ERR"]) &&
+                    preg_match('/^\s+ERR\b/i', substr($CurrentLine, $Ptr), $onErrMatch))
                 {
-                    //Set TempPtr to current location we will need this to go back to if it is a variable named DEF
-                    $TempPtr = $Ptr;
-                    $Ptr++;
-                    while((!ctype_alpha($CurrentLine[$Ptr])))
-                    {
-                        $Ptr++;
-                        if($Ptr >= strlen($CurrentLine))
-                            break;
-                    }
-
-                    while((ctype_alpha($CurrentLine[$Ptr])))
-                    {
-                        $TextBuffer2=$TextBuffer2 . $CurrentLine[$Ptr];
-                        $Ptr++;
-                    }
-                    if(strcasecmp($TextBuffer2,"ERR") == 0)
-                    {
-                        $TextBuffer=$TextBuffer ." ". $TextBuffer2;
-                        if(array_key_exists(strtoupper($TextBuffer),$sinclairBasicKeywords))
-                            $TempBuffer[] = $sinclairBasicKeywords[strtoupper($TextBuffer)];
-                        if($parseOptions->verboseMode)echo "Found keyword: ".strtoupper($TextBuffer).PHP_EOL;
-                        $Ptr++;
-                        continue;
-                    }
-                    else
-                    {
-                        //It wasn't a keyword so reset Ptr
-                        if($parseOptions->verboseMode)echo "Found ON, but not followed by ERR. Reseting pointer. ".PHP_EOL;
-                        $Ptr = $TempPtr;
-                    }
+                    $TempBuffer[] = $sinclairBasicKeywords["ON ERR"];
+                    $Ptr += strlen($onErrMatch[0]);
+                    $TextBuffer = "";
+                    if($parseOptions->verboseMode)echo "Found keyword: ON ERR".PHP_EOL;
+                    continue;
                 }
             }
 
@@ -5464,8 +5456,8 @@ switch($parseOptions->outputFormat)
 if($parseOptions->outputTZX)
 {
     //SAnitY ChEckS
-    if($parseOptions->machineType != "SPECTRUM" and $parseOptions->machineType != "TIMEX")
-        Error("TZX file type is only supported for SPECTRUM and TIMEX Tape based outputs.");
+    if(!in_array($parseOptions->machineType, ["SPECTRUM", "TIMEX", "TC2048", "TK90", "TK95"], true))
+        Error("TZX file type is only supported for Spectrum-family tape based outputs.");
     else
         prependTZXHeader($parseOptions);
 }

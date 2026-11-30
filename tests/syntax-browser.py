@@ -26,7 +26,7 @@ with sync_playwright() as p:
     page.locator("#source:not([disabled])").wait_for()
 
     def settled():
-        page.wait_for_function("""() => /potential issue|no issues found/.test(
+        page.wait_for_function("""() => /potential issue|possible missing jump destination|no issues found/.test(
             document.querySelector('#syntaxStatus').textContent)""")
 
     def source(text):
@@ -35,6 +35,16 @@ with sync_playwright() as p:
 
     settled()
     check("no issues found" in page.locator("#syntaxStatus").inner_text(), "Initial sample is not checked")
+    source("10 GOTO 999\n20 PRINT 1\n")
+    check("1 possible missing jump destination" in page.locator("#syntaxStatus").inner_text(),
+          "Missing jump destination was not shown as a separate semantic warning")
+    check(page.locator(".syntax-error-line").count() == 0,
+          "Semantic warning was marked as a syntax error")
+    check(page.locator("#convertButton").is_enabled(),
+          "Semantic warning disabled Build")
+    page.locator(".syntax-semantic-link").click()
+    check(page.locator("#source").evaluate("(el) => el.value.slice(el.selectionStart,el.selectionEnd)") == "10 GOTO 999",
+          "Clicking a semantic warning does not select its source line")
     source('10 LET A=\n20 PRINT (1+2\n30 IF A PRINT A\n')
     check(page.locator(".syntax-error-line").count() == 3, "Errors throughout source are not highlighted")
     check(page.locator("#convertButton").is_enabled(), "Syntax warnings disable Build")
@@ -58,8 +68,35 @@ with sync_playwright() as p:
     check(page.locator("#outputTitle").inner_text() == "Build complete", "Background check removed build success")
     check(page.locator(".syntax-error-line").count() == 1, "Warnings were not restored after building")
 
+    mixed_blocks = ('#!machine:C64\n10 PRINT 1\n#!end-machine:\n'
+                    '#!machine-not:C64\n20 PRINT 2\n#!end-machine:\n'
+                    '#!machine-sub-type:SPECTRUM\n30 PRINT 3\n#!end-machine:\n'
+                    '#!machine-not-sub-type:SPECTRUM\n40 PRINT 4\n#!end-machine:\n')
+    source(mixed_blocks)
+    page.locator("#source").evaluate("(el) => el.setSelectionRange(5, 12)")
+    c64_inactive = page.locator(".inactive-machine-line").all_text_contents()
+    check(c64_inactive == ["20 PRINT 2", "30 PRINT 3"],
+          "C64 did not dim the excluded negative-machine and subtype blocks")
+    check(page.locator(".inactive-machine-line").first.evaluate(
+        "(el) => getComputedStyle(el).opacity") == "0.48", "Inactive code is not visually subdued")
+    check(page.locator(".syntax-error-line").count() == 0,
+          "Inactive highlighting changed advisory diagnostics")
+    selection = page.locator("#source").evaluate("(el) => [el.selectionStart, el.selectionEnd]")
+    page.locator("#machineSelect").select_option("PLUS3")
+    settled()
+    check(page.locator(".inactive-machine-line").all_text_contents() == ["10 PRINT 1", "40 PRINT 4"],
+          "Switching to a Spectrum subtype did not refresh inactive block styling")
+    check(page.locator("#source").input_value() == mixed_blocks,
+          "Switching targets changed source while updating inactive styling")
+    check(page.locator("#source").evaluate("(el) => [el.selectionStart, el.selectionEnd]") == selection,
+          "Switching targets changed selection offsets while updating inactive styling")
+
+    page.locator("#machineSelect").select_option("C64")
+    settled()
     source('#!machine-not:C64\nNOT NUMBERED\n#!end-machine:\n10 PRINT 1\n')
     check(page.locator(".syntax-error-line").count() == 0, "machine-not code was checked")
+    check(page.locator(".inactive-machine-line").all_text_contents() == ["NOT NUMBERED"],
+          "Excluded machine-not code was not shown as inactive")
     source('#!machine-not-sub-type:SPECTRUM\nBROKEN\n#!end-machine:\n10 PRINT 1\n')
     check(page.locator(".syntax-error-line").count() == 1, "Active negative-subtype block ignored")
     page.locator("#machineSelect").select_option("PLUS3")

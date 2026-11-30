@@ -23,10 +23,12 @@ export function createSyntaxChecker({ getState, onHighlights, onSelectLine }) {
     list.replaceChildren();
     for (const item of items) {
       const row = document.createElement("li");
+      if (item.kind === "semantic-warning") row.className = "syntax-semantic-warning";
       if (Number.isInteger(item.sourceLine)) {
         const button = document.createElement("button");
         button.type = "button";
-        button.className = "syntax-line-link";
+        button.className = item.kind === "semantic-warning"
+          ? "syntax-line-link syntax-semantic-link" : "syntax-line-link";
         button.textContent = `Line ${item.sourceLine}: ${item.message}`;
         button.addEventListener("click", () => onSelectLine(item.sourceLine));
         row.append(button);
@@ -61,6 +63,7 @@ export function createSyntaxChecker({ getState, onHighlights, onSelectLine }) {
     const current = generation;
     const analysis = analyzeSyntax(state.source, state.machine, { labels: state.labels });
     const issues = [...analysis.issues];
+    const warnings = [...(analysis.warnings || [])];
     const notes = [];
     abort = new AbortController();
     render([], `Checking ${state.machine.name}…`);
@@ -99,10 +102,15 @@ export function createSyntaxChecker({ getState, onHighlights, onSelectLine }) {
     const marked = new Set(issues.map(issue => issue.sourceLine).filter(Number.isInteger));
     onHighlights(marked);
     const count = issues.length;
-    render([...issues, ...notes], count
-      ? `${state.machine.name}: ${count} potential ${count === 1 ? "issue" : "issues"}`
+    const warningCount = warnings.length;
+    const summary = [
+      count ? `${count} potential ${count === 1 ? "issue" : "issues"}` : "",
+      warningCount ? `${warningCount} possible missing jump ${warningCount === 1 ? "destination" : "destinations"}` : ""
+    ].filter(Boolean).join(", ");
+    render([...issues, ...warnings, ...notes], summary
+      ? `${state.machine.name}: ${summary}`
       : `${state.machine.name}: no issues found by these checks`,
-    count || notes.length ? "warning" : "success");
+    count || warningCount || notes.length ? "warning" : "success");
   }
 
   return { schedule, cancel };

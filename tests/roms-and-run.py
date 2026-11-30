@@ -105,6 +105,18 @@ with tempfile.TemporaryDirectory(prefix="batoco-rom-check-") as temp:
               "ROM API followed symlink")
         check(len(request("api.php?action=roms")[1]["roms"]) == 1, "ROM list included symbolic link")
 
+        # TK85 is the only current 10 KiB image; it must remain machine-scoped.
+        tk85_data = bytes([0x85]) * 10240
+        status, tk85_saved = upload("tk85.rom", tk85_data, role="tk85")
+        check(status == 200 and tk85_saved["ok"], "10 KiB TK85 ROM upload failed")
+        tk85_file = tk85_saved["rom"]["filename"]
+        check(tk85_file.startswith("tk85/"), "TK85 image was not stored in its own folder")
+        tk85_path = root / "batoco-editor/roms" / tk85_file
+        check(tk85_path.read_bytes() == tk85_data, "TK85 image bytes changed on upload")
+        tk85_read = request("api.php?action=roms&file=" + urllib.parse.quote(tk85_file) +
+                            "&role=tk85")[1]["rom"]
+        check(base64.b64decode(tk85_read["data"]) == tk85_data, "10 KiB TK85 image could not be reused")
+
         # C64 roles share sizes, so machine-folder names must keep them separate.
         c64_root = root / "batoco-editor/roms/c64"
         c64_root.mkdir(exist_ok=True)

@@ -1,7 +1,7 @@
 import { runC64 } from "./c64-adapter.js";
 import { runLocalMachine } from "./local-machine-adapter.js";
 import {
-  spectrumFirmware, c64Firmware, vic20Firmware, plus4Firmware, plus3Firmware, zx80Firmware, zx81Firmware, lambda1Firmware, lambda2Firmware, cpcFirmware, cpc464Ddi1Firmware, bbcModelBFirmware, bbcMasterFirmware, electronFirmware
+  spectrumFirmware, c64Firmware, vic20Firmware, plus4Firmware, plus3Firmware, zx80Firmware, zx81Firmware, timex2068Firmware, tc2048Firmware, ts1500Firmware, lambda1Firmware, lambda2Firmware, cpcFirmware, cpc464Ddi1Firmware, bbcModelBFirmware, bbcMasterFirmware, electronFirmware
 } from "./firmware-profiles.js";
 
 const runtimeUrl = new URL("./emulator/jsspeccy/jsspeccy.js", import.meta.url);
@@ -222,6 +222,68 @@ const adapters = {
     instructions: "The native .p image loads at $4009 with a 16 KiB RAM pack. The emulator enters the ZX81 RUN command automatically.",
     run: options => runLocalMachine({ ...options, id: "ZX81", title: "Sinclair ZX81" })
   }
+};
+
+for (const format of ["tap", "tzx", "wav", "raw"]) {
+  adapters[`TIMEX:${format}`] = {
+    emulator: "zx84",
+    model: "ts2068",
+    title: "Timex TS2068 / TC2068",
+    firmware: timex2068Firmware,
+    instructions: format === "raw"
+      ? "Choose PAL (TC2068) or NTSC (TS2068). Supply matching HOME and EXROM firmware. Run wraps this headerless BASIC output in a temporary standard tape header, loads it through the ROM, and types RUN; your download remains raw."
+      : `Choose PAL (TC2068) or NTSC (TS2068). Supply matching HOME and EXROM firmware; a combined 24 KiB image can be uploaded at the HOME prompt. The ${format.toUpperCase()} cassette loads through the ROM and RUN is typed automatically. Timex AY sound is off until explicitly enabled.`,
+    run: options => runLocalMachine({ ...options, id: "TIMEX", title: "Timex TS2068 / TC2068", format })
+  };
+}
+
+const spectrumCloneProfiles = {
+  TC2048: {
+    title: "Timex Computer 2048",
+    firmware: tc2048Firmware,
+    instructions: "The TC2048's own ROM loads generated TAP/TZX/WAV through its SCLD-based Spectrum-compatible core. No sound or complete game compatibility is claimed."
+  }
+};
+for (const [id, profile] of Object.entries(spectrumCloneProfiles)) {
+  for (const format of ["tap", "tzx", "wav", "raw"]) {
+    adapters[`${id}:${format}`] = {
+      emulator: "zx84",
+      model: id.toLowerCase(),
+      title: profile.title,
+      firmware: profile.firmware,
+      instructions: format === "raw"
+        ? "Run wraps the headerless BASIC bytes in a temporary standard tape header and loads them through the TC2048 ROM; your raw download is unchanged."
+        : `${profile.instructions} ${format === "wav" ? "Generated WAV loads through the ROM's cassette input." : ""}`,
+      run: options => runLocalMachine({
+        ...options, id, title: profile.title, format
+      })
+    };
+  }
+}
+
+const zx81CloneProfiles = {
+  TS1500: {
+    title: "Timex Sinclair 1500",
+    firmware: ts1500Firmware,
+    instructions: "Loads the native .p image at $4009 using the TS1500's built-in 16 KiB RAM, then types RUN automatically."
+  }
+};
+for (const [id, profile] of Object.entries(zx81CloneProfiles)) {
+  adapters[`${id}:p`] = {
+    emulator: "zx84",
+    model: id.toLowerCase(),
+    title: profile.title,
+    firmware: profile.firmware,
+    instructions: profile.instructions,
+    run: options => runLocalMachine({ ...options, id, title: profile.title, format: "p" })
+  };
+}
+adapters["TS1500:wav"] = {
+  ...adapters["TS1500:p"],
+  instructions: "The generated ZX81-style WAV is decoded as a cassette and loaded by the TS1500 ROM. RUN is typed automatically after the BASIC listing appears.",
+  run: options => runLocalMachine({
+    ...options, id: "TS1500", title: zx81CloneProfiles.TS1500.title, format: "wav"
+  })
 };
 
 for (const id of ["LAMBDA1", "LAMBDA2"]) {

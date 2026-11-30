@@ -2,6 +2,7 @@ import { firmwareProfiles } from "./firmware-profiles.js";
 import { prepareVic20Program } from "./vic20-loader.js";
 import { createPlus3ProgramDisk } from "./plus3-loader.js";
 import { prepareCpcProgram } from "./cpc-loader.js";
+import { prepareSpectrumRawRunTape } from "./spectrum-raw-tape.js";
 
 const profiles = {
   PLUS4: { start: 0x1001, limit: 0xfd00 },
@@ -34,7 +35,7 @@ export function inspectCommodoreBasic(bytes, id) {
 
 export function combineMachineFirmware(id, firmware) {
   const profiles = firmwareProfiles[id];
-  if (!["PLUS4", "C128", "ZX80", "ZX81", "PLUS3", "TIMEX", "LAMBDA1", "LAMBDA2", "NF300"].includes(id) || !profiles) {
+  if (!["PLUS4", "C128", "ZX80", "ZX81", "PLUS3", "TIMEX", "TC2048", "TS1500", "TK85", "TK90", "TK95", "LAMBDA1", "LAMBDA2", "NF300"].includes(id) || !profiles) {
     throw new Error("No exact prepared machine loader is available.");
   }
   const combined = new Uint8Array(profiles.reduce((sum, item) => sum + item.bytes, 0));
@@ -50,7 +51,7 @@ export function combineMachineFirmware(id, firmware) {
   return combined;
 }
 
-/** Prepare exact hardware and media. Timex/clone scaffolds remain unverified. */
+/** Prepare hardware and media. Related-machine scaffolds stay explicitly unverified. */
 export async function prepareMachineProgram({
   id, firmware, programBytes, signal, locale = "uk", format, programFilename, ddi1 = false
 } = {}) {
@@ -91,20 +92,32 @@ export async function prepareMachineProgram({
   if (!(programBytes instanceof Uint8Array)) throw new Error("The build did not contain program bytes.");
   const program = profiles[id] ? inspectCommodoreBasic(programBytes, id) : null;
   const disk = id === "PLUS3" ? await createPlus3ProgramDisk(programBytes) : null;
-  if (id === "ZX80" || id === "ZX81") {
+  const spectrumCassetteIds = ["TIMEX", "TC2048", "TK90", "TK95"];
+  const zx81ImageIds = ["ZX81", "TS1500", "TK85"];
+  if (id === "TS1500" && format !== undefined && !["p", "wav"].includes(format)) {
+    throw new Error("TS1500 accepts native .p memory images or WAV cassettes.");
+  }
+  if (id === "TK85" && format !== undefined && format !== "p") {
+    throw new Error("TK85 accepts native .p memory images only; cassette playback is not enabled.");
+  }
+  if ((id === "ZX80" || zx81ImageIds.includes(id)) &&
+      !(id === "TS1500" && format === "wav")) {
     const start = id === "ZX80" ? 0x4000 : 0x4009;
     const minimum = id === "ZX80" ? 40 : 116;
     if (programBytes.length < minimum || start + programBytes.length > 0x8000) {
-      throw new Error(`${id} needs its native ${id === "ZX80" ? ".o" : ".p"} memory image for a 16 KiB RAM expansion.`);
+      throw new Error(`${id} needs its native ${id === "ZX80" ? ".o" : ".p"} memory image within the available RAM.`);
     }
   }
   const { createPendingRunCore } = await import("./emulator/zx84/cores.js");
   signal?.throwIfAborted();
-  if (id === "TIMEX" && !["tap", "tzx"].includes(format)) {
-    throw new Error("The TS2068/TC2068 Run path accepts BATOCO TAP or TZX tapes only.");
+  const spectrumFormats = ["TIMEX", "TC2048"].includes(id)
+    ? ["tap", "tzx", "wav", "raw"]
+    : ["tap", "tzx"];
+  if (spectrumCassetteIds.includes(id) && !spectrumFormats.includes(format)) {
+    throw new Error(`${id} Run accepts ${spectrumFormats.map(value => value.toUpperCase()).join(", ")} output only.`);
   }
-  if (id === "TIMEX" && (rom.length !== 24576 || programBytes.length < 21)) {
-    throw new Error("TS2068/TC2068 needs separate 16 KiB HOME and 8 KiB EXROM firmware and a BATOCO tape.");
+  if (id === "TIMEX" && rom.length !== 24576) {
+    throw new Error("TS2068/TC2068 needs separate 16 KiB HOME and 8 KiB EXROM firmware.");
   }
   if (id === "NF300" &&
       (programBytes.length < 116 || 0x4009 + programBytes.length > 0x8000)) {
@@ -118,20 +131,29 @@ export async function prepareMachineProgram({
     machine.loadROM(rom);
     if (program) {
       machine.injectProgram({ name: "BATOCO", ...program }, true);
+    } else if (id === "TS1500" && format === "wav") {
+      machine.reset();
+      const result = await machine.services.media.mount(programBytes.slice(), "batoco.wav");
+      if (!result.ok) throw new Error(result.message);
     } else if (id === "PLUS3") {
       machine.reset();
       const result = await machine.services.media.mount(disk, "batoco.dsk", "a");
       if (!result.ok) throw new Error(result.message);
       machine.armBootTrap("menu");
-    } else if (id === "TIMEX") {
+    } else if (spectrumCassetteIds.includes(id)) {
       machine.reset();
-      const extension = format === "tzx" ? "tzx" : "tap";
-      const result = await machine.services.media.mount(programBytes.slice(), `batoco.${extension}`);
+      const tapeBytes = format === "raw" ? prepareSpectrumRawRunTape(programBytes) : programBytes.slice();
+      const extension = format === "wav" ? "wav" : format === "tzx" ? "tzx" : "tap";
+      if (format !== "wav" && tapeBytes.length < 21) {
+        throw new Error("The selected format does not contain a valid BASIC tape.");
+      }
+      const result = await machine.services.media.mount(tapeBytes, `batoco.${extension}`);
       if (!result.ok) throw new Error(result.message);
       machine.armBootTrap("rom48k");
     } else {
-      // ZX80, ZX81 and the unverified ZX81-derived clone scaffolds use 16 KiB.
-      machine.memory.set16kExpansion(true);
+      // ZX80/ZX81 use the supplied 16 KiB RAM pack. TS1500 already carries
+      // 16 KiB; TK85 currently uses that same memory-map scaffold.
+      if (!["TS1500", "TK85"].includes(id)) machine.memory.set16kExpansion(true);
       machine.loadProgram(programBytes.slice(), id === "ZX80" ? 0x4000 : 0x4009);
     }
     signal?.throwIfAborted();
@@ -139,8 +161,14 @@ export async function prepareMachineProgram({
       machine,
       targetId: id,
       coreId,
-      verified: ["PLUS3", "PLUS4", "ZX80", "ZX81"].includes(id),
-      compatibility: coreId === id ? "exact prepared hardware" : "ZX81 CPU/display scaffold only; clone compatibility not verified",
+        verified: ["PLUS3", "PLUS4", "ZX80", "ZX81", "TIMEX", "TC2048", "TS1500"].includes(id),
+      compatibility: ({
+        TC2048: "TC2048 SCLD hardware; TAP/TZX/WAV/raw BASIC loading verified with the supplied ROM",
+        TS1500: "TS1500 timing and built-in 16 KiB RAM; native .p and WAV cassette loading verified",
+        TK85: "Unverified TS1500 scaffold only; TK85's extra 2 KiB ROM is not mapped",
+        TK90: "Unverified 48K Spectrum scaffold only; TK90X timing and ULA are not emulated",
+        TK95: "Unverified 48K Spectrum scaffold only; TK95 timing and ULA are not emulated"
+      })[id] || (coreId === id ? "exact prepared hardware" : "ZX81 CPU/display scaffold only; clone compatibility not verified"),
       exit: () => machine.destroy()
     });
   } catch (error) {

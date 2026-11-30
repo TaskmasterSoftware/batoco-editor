@@ -5,6 +5,9 @@
 | Target | Run format | Emulator | Required user firmware |
 | --- | --- | --- | --- |
 | Spectrum 48K | TAP | JSSpeccy 3.2, GPL-3.0 | 16 KiB 48K ROM |
+| Timex TS2068 / TC2068 | TAP/TZX; NTSC or PAL timing | ZX84, MIT plus included dependency notices | Separate 16 KiB HOME and 8 KiB EXROM; combined 24 KiB upload supported. Verified with TS2068 firmware in both timing modes |
+| Timex Computer 2048 | TAP/TZX | ZX84 TC2048 / SCLD | Separate 16 KiB TC2048 ROM; native tape loading and calculated BASIC output verified |
+| Timex Sinclair 1500 | Native `.p` at $4009 | ZX84 TS1500, built-in 16 KiB RAM | Separate 8 KiB TS1500 ROM; calculated BASIC output verified |
 | Commodore 64 | BASIC PRG at $0801 | c64js, MIT | 8 KiB BASIC, 8 KiB KERNAL, 4 KiB characters |
 | VIC-20 | Unexpanded BASIC PRG at $1001, below $1E00 | ZX84, MIT plus included dependency notices | 8 KiB BASIC, 8 KiB PAL KERNAL, 4 KiB characters |
 | Plus/4 | BASIC 3.5 PRG at $1001 | ZX84, MIT plus included dependency notices | Four matching 16 KiB ROMs: PAL KERNAL, BASIC 3.5, 3-plus-1 low/high |
@@ -92,14 +95,17 @@ ROMs, required permission for their use, and left both files outside the
 project and downloads. The runner mounts the generated `.uef`, waits for the
 Electron OS's BASIC vectors, types `CHAIN ""` through the Electron keyboard,
 and feeds UEF cassette bytes through Sheila's cassette register and receive
-interrupt. Real BATOCO output, keyboard input, screen-mode changes and RAM
+interrupt. Its larger BASIC program crosses multiple 256-byte UEF data blocks;
+the real BASIC output confirms a marker stored after the first block. The test
+also confirms the block payloads reconstruct the unchanged paired `.bbc`
+program. Real BATOCO output, keyboard input, screen-mode changes and RAM
 contention passed. The real-ROM test also exercises FE06/FE07 tone output,
 checks the oscillator frequency and mute control, and verifies audio cleanup.
 Sound starts from Run; the paired `.bbc` and `.uef` download is unchanged.
 Disk access is not supported. See
 `tests/ELECTRON-ROM-TESTING.md` for the rights audit and repeatable checks.
 
-## Other prepared cores
+## Remaining emulator and Run work
 
 The exact C128 core is distributed locally, with corresponding source and
 notices. It comes from
@@ -113,37 +119,41 @@ games or the original SolidJS UI. The downloaded application needs no npm,
 TypeScript compiler, special headers or build tool.
 
 `createPendingRunCore(id)` constructs those exact machines, the verified
-ZX80/ZX81 models, the separately verified Spectrum +3 (`zx128kplus3`) and exact Timex-family
-models already represented by the Spectrum core. It does not advertise a Run
-adapter for any of them solely because its constructor exists.
+ZX80/ZX81 models, the separately verified Spectrum +3 (`zx128kplus3`) and exact
+Timex-family models already represented by the Spectrum core. It does not
+advertise a Run adapter for any of them solely because its constructor exists.
 Synthetic firmware tests execute a real frame in every core. That verifies
 core construction, CPU stepping, ROM installation and local dependency
 resolution, **not** BASIC compatibility or a completed Run integration.
 
-| Phase | Target | Remaining work before Run can be enabled |
+The remaining work is ordered by the current roadmap: **Timex, Commodore,
+BBC family, then other micros**. ZX80/ZX81 and both Lambda 8300 models are
+already verified and available; they are not new roadmap gaps.
+
+| Priority | Target | Remaining work before Run can be enabled |
 | --- | --- | --- |
-| 1 | PET BASIC 2 | Establish an offline core's redistribution terms and firmware separation; then verify a labelled, matching BASIC 2 set and real $0401 PRG execution |
-| 1 | PET BASIC 4 / CBM | Establish an offline core's redistribution terms and firmware separation; then verify a separately labelled, matching BASIC 4 set, its extensions and real $0401 PRG execution |
-| 1 | C128 | Six-ROM storage, native $1C01 loader and isolated runner prepared; verify BASIC 7 output and C128 mode with permitted matching firmware |
-| 2 | ZX80 | `.o` at $4000, 16 KiB RAM pack, ROM `RUN` keyboard start and real BATOCO BASIC output verified |
-| 2 | ZX81 | `.p` at $4009, 16 KiB RAM pack, ROM `RUN` keyboard start and real BATOCO BASIC output verified |
-| 3 | TIMEX | Exact TS2068/TC2068 core, PAL/NTSC selection, 24 KiB HOME/EXROM roles and TAP/TZX loader are prepared. Run remains disabled until matching permitted ROMs verify BATOCO Timex BASIC, including supported extensions. |
-| 3 | LAMBDA1 | Monochrome `.p` and WAV Run verified with real user-supplied ROMs and calculated BASIC output. Native ROM LOAD and speaker BEEP/NOBEEP key-clicks, SOUND and MUSIC all produce F5 speaker transitions. Audio is enabled by user gesture with volume/mute controls. |
-| 3 | LAMBDA2 | Colour `.p` and WAV Run verified with real user-supplied ROMs. Native cassette LOAD, speaker BEEP/NOBEEP key-clicks, SOUND/MUSIC, calculated output, loops, INPUT and all eight INK/PAPER colours and BORDER are tested. |
-| 3 | NF300 | Separate firmware role and .p loader scaffold exist; exact hardware and READ/DATA/RESTORE execution remain unverified. Do not treat ZX81 or Lambda firmware as equivalent. |
-| 4 | Spectrum Next | Resolve converter output first: NEXT currently uses ZX81 token tables, so it is not valid Next BASIC |
+| 1 — Timex | TS2068/TC2068 follow-on checks | TAP/TZX Run is available with TS2068 firmware tested in both timing modes, including ON ERR and one explicitly enabled AY tone sequence. A separate TC2068 ROM, other sound features and other Timex model profiles need separate verification. |
+| 2 — Commodore | PET BASIC 2 | Establish an offline core's redistribution terms and firmware separation; then verify a labelled, matching BASIC 2 set and real $0401 PRG execution. |
+| 2 — Commodore | PET BASIC 4 / CBM | Establish an offline core's redistribution terms and firmware separation; then verify a separately labelled, matching BASIC 4 set, its extensions and real $0401 PRG execution. |
+| 2 — Commodore | C128 | Six-ROM storage, native $1C01 loader and isolated runner are prepared; verify BASIC 7 output and C128 mode with permitted matching firmware. |
+| 3 — BBC family | BBC Model A | Add the exact Model A hardware and BASIC I firmware path; Model B results do not establish Model A compatibility. |
+| 4 — Other micros | NF300 | A separate firmware role and `.p` loader scaffold exist; exact hardware and READ/DATA/RESTORE execution remain unverified. Do not treat ZX81 or Lambda firmware as equivalent. |
+| 4 — Other micros | Acorn Atom | Add an emulator adapter and verify BASIC execution against matching, permitted Atom firmware. |
+| 4 — Other micros | MSX1/2 | Add emulator adapters and verify supported BASIC output against each target's firmware. |
+| 4 — Other micros | Oric-1/Atmos | Add emulator adapters and verify each target's BASIC and firmware requirements. |
+| 4 — Other micros | Atari BASIC and model variants | Add exact target-specific Run adapters and verify each selected BASIC revision and model. |
+| 4 — Other micros | Spectrum Next | Resolve converter output first: NEXT currently uses ZX81 token tables, so it is not valid Next BASIC. |
 
 The same matrix is exposed in Help and the selected machine's Run explanation.
 Core preparation alone never implies that Run is available.
 
 ## Newly added converter targets
 
-BBC Micro Model A, Acorn Atom, MSX1/2, Oric-1/Atmos,
-Atari BASIC A/B/C and the Atari model variants are
-download-only. No adapter or firmware-backed BASIC execution is claimed for
-these targets. Their Help entries show blocked Run status; existing verified
-adapters are unchanged. Generic Atari 800XL builds also remain disabled until
-the user selects the explicit Revision B or Revision C target.
+Acorn Atom, MSX1/2, Oric-1/Atmos, Atari BASIC A/B/C and the Atari model
+variants are download-only. No adapter or firmware-backed BASIC execution is
+claimed for these targets. Their Help entries show blocked Run status; existing
+verified adapters are unchanged. Generic Atari 800XL builds also remain
+disabled until the user selects the explicit Revision B or Revision C target.
 
 CPC464/664/6128 have verified CDT Run on their separate hardware models.
 CPC664/6128 mount BATOCO DSK output through their exact AMSDOS and uPD765A
@@ -162,17 +172,37 @@ Size and role labels are not proof that a user selected a compatible ROM.
 See `tests/CPC-ROM-TESTING.md` in the source repository for test evidence,
 firmware rights and reproduction instructions. No firmware is distributed.
 
-### Timex and ZX81-derived clone preparation
+### Timex Run and ZX81-derived clones
+
+TC2048 and TS1500 now have distinct converter targets, firmware roles and Run
+paths. TC2048 uses its own Spectrum-compatible ROM and SCLD model, not the
+2068's extended BASIC/EXROM configuration. TS1500 uses the ZX81-compatible
+token set with built-in 16 KiB RAM and NTSC timing. Both passed matching-ROM
+calculated BASIC tests.
+
+The related Microdigital TK85, TK90X and TK95 have separate download targets and
+ROM folders, but **Run remains disabled**. Each supplied ROM produced a BASIC
+calculation on a related core; that is not sufficient evidence of exact model
+support. TK85 needs its extra 2 KiB ROM mapping; TK90X/TK95 need accurate timing,
+ULA behavior and dialect-extension verification. Completion and syntax advice
+cover only their standard compatible BASIC subset. See
+`tests/TIMEX-MODELS-ROM-TESTING.md` in the source repository for test scope.
 
 The bundled ZX84 Spectrum model implements the TS2068/TC2068 SCLD, Timex
 screen modes and the 24 KiB HOME+EXROM memory arrangement. Its `ts2068` model
-uses NTSC timing for TS2068 and PAL timing for TC2068; the prepared Run view
+uses NTSC timing for TS2068 and PAL timing for TC2068; the Run view
 offers both standards. `TIMEX` has its own labelled 16 KiB HOME and 8 KiB
 EXROM roles and accepts converter TAP/TZX through the model's cassette service.
-The loader arms the exact Timex 2068 ROM key-wait path. This is a loader/core
-preparation only: no permission-cleared matching ROM set was available for
-real testing, so Run is disabled. The 16 KiB TC2048 is not a substitute for
-the 24 KiB TS2068/TC2068 and does not prove the Timex BASIC extensions.
+The picker also splits a combined 24 KiB HOME-then-EXROM upload at the HOME
+prompt. The loader arms the exact Timex 2068 ROM key-wait path, waits for all
+cassette blocks and a BASIC listing, then enters RUN through the keyboard.
+Run is enabled for TAP/TZX following local user-authorized tests with a
+TS2068 ROM: PRINT, calculated A=42, ON ERR GO TO and ON ERR RESET passed in
+PAL and NTSC modes. This is not verification of separate TC2068 firmware,
+every Timex extension, sound or full game compatibility. WAV/raw remain
+download-only. The 16 KiB TC2048 is not a substitute for the 24 KiB image.
+TS1500, TK85, TK90 and TK95 are also separate, unverified model profiles.
+See `tests/TIMEX-ROM-TESTING.md` for reproducible checks and firmware handling.
 
 Lambda 1 has a distinct monochrome implementation, with separate BASIC and
 512-byte character firmware roles. Its fixed display starts at $407D, BASIC

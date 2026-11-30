@@ -43,7 +43,20 @@ php -S 127.0.0.1:5000 -t batoco-editor
 - **Build & download** sends your source to local PHP, tokenizes it with BATOCO,
   and downloads the binary. Errors and warnings appear in Build output.
 - **Run in emulator** supports ZX Spectrum 48K TAP, Spectrum +3 DOS BASIC,
-  C64 BASIC PRG, ZX80 `.o`, ZX81 `.p`, and CPC cassette and disk files.
+  Timex TS2068/TC2068 TAP/TZX/WAV/raw, TC2048 TAP/TZX/WAV/raw,
+  TS1500 `.p`/WAV, C64 BASIC PRG, ZX80 `.o`, ZX81 `.p`,
+  and CPC cassette and disk files.
+  For Timex, choose PAL (TC2068) or NTSC (TS2068). Supply separate 16 KiB HOME
+  and 8 KiB EXROM images, or upload a combined 24 KiB HOME-then-EXROM image
+  at the HOME prompt; the picker saves both parts in `roms/timex2068/`.
+  The ROM loads the tape and the editor types RUN automatically. Arithmetic
+  and ON ERR GO TO / ON ERR RESET have been tested with user-supplied TS2068
+  firmware in both timing modes. WAV loads through the cassette input; raw
+  Run wraps the bytes in a temporary TAP header without changing the download.
+  A TS2068 AY tone program is also verified;
+  sound stays off until enabled in the isolated runner. A separate TC2068
+  firmware set has not been verified, and other sound features are not claimed.
+  all ROMs stay user-supplied.
   For CPC, select **CDT cassette** to load through the exact model's cassette
   firmware. CPC664 and CPC6128 run generated **DSK disks** through their
   built-in AMSDOS and disk controller. CPC464 DSK Run is available after
@@ -83,7 +96,18 @@ php -S 127.0.0.1:5000 -t batoco-editor
   bundled JSSpeccy 3.2 emulator and all runtime files are local; no network
   dependency is fetched. Build & download remains available for every supported
   machine and format.
-  Help includes the coverage and outstanding requirements for all 40 listed targets.
+  Help includes the coverage and outstanding requirements for all 45 listed targets.
+  **Timex Computer 2048** has its own 16 KiB ROM role and TC2048/SCLD core:
+  Run loads TAP/TZX/WAV or raw through that ROM. **Timex Sinclair 1500** has a
+  separate 8 KiB ROM role, built-in 16 KiB RAM and native `.p`/WAV Run. Both
+  were tested with permitted user-supplied ROMs and calculated BASIC output;
+  firmware is not bundled.
+  **Microdigital TK85, TK90X and TK95** are separate related-machine targets,
+  not Timex 2068 aliases. They offer standard-compatible BASIC downloads and
+  machine-specific ROM storage, but their Run buttons remain disabled.
+  Related-core calculation tests are not proof of exact clone compatibility:
+  the TK85's extra 2 KiB ROM and TK90X/TK95 timing, ULA and BASIC extensions
+  still require model-specific work.
   The exact ZX80 and ZX81 cores load their own native memory images with an
   explicit 16 KiB RAM pack and enter the ROM's `RUN` command automatically.
   Use matching ROMs you have permission to use; the app does not bundle them.
@@ -186,7 +210,13 @@ php -S 127.0.0.1:5000 -t batoco-editor
 
 ## Supported targets
 
-- Spectrum / Timex: TAP, TZX, WAV, raw program bytes.
+- Spectrum / Timex / TC2048: TAP, TZX, WAV and raw program bytes. Timex 2068
+  and TC2048 Run supports all four; raw Run uses a temporary TAP wrapper.
+- TS1500: ZX81-compatible P images and WAV; both formats are supported by Run.
+- TK90X and TK95: Spectrum-compatible TAP, TZX, WAV and raw bytes; TK dialect
+  extensions remain unverified and Run remains disabled.
+- TK85: ZX81-compatible P images and WAV; extensions remain unverified and Run
+  remains disabled.
 - Spectrum +3: +3DOS file (downloaded with a `.bas` extension).
 - ZX81: P image or WAV.
 - ZX80: O image or WAV.

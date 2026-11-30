@@ -8,10 +8,10 @@
     html,body{margin:0;background:#142a37;color:#edf1ec;font:14px system-ui,sans-serif}
     main{max-width:768px;margin:auto;padding:10px}
     canvas{display:block;max-width:100%;height:auto;margin:auto;image-rendering:pixelated;outline-offset:2px}
-    p{line-height:1.5;margin:8px 0}a{color:#d8ef72}#status[data-error],#soundHelp[data-error]{color:#ffd19c}
+    p{line-height:1.5;margin:8px 0}a{color:#d8ef72}#status[data-error],#soundHelp[data-error],#timexSoundHelp[data-error]{color:#ffd19c}
     #timexModes{display:none;gap:8px;flex-wrap:wrap;margin:12px 0}
     #timexModes[aria-hidden="false"]{display:flex}
-    #cpcAudioControls[hidden]{display:none}
+    #cpcAudioControls[hidden],#timexAudioControls[hidden]{display:none}
     #lambdaCassette[hidden]{display:none}
     #lambdaCassette{margin:12px 0;border:1px solid #62777e;padding:10px}
     #lambdaCassette .transport{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
@@ -25,6 +25,8 @@
     button:disabled{opacity:.5;cursor:default}
     #cpcAudioControls{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:8px 0}
     #soundVolume{width:min(220px,45vw);accent-color:#d8ef72}
+    #timexVolume{width:min(220px,45vw);accent-color:#d8ef72}
+    #timexAudioControls{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:8px 0;border:1px solid #62777e;padding:10px}
     button{padding:8px 12px;border:1px solid #d8ef72;background:#203d4b;color:#edf1ec;cursor:pointer}
     button:focus-visible,canvas:focus-visible,input:focus-visible{outline:2px solid #d8ef72;outline-offset:2px}
   </style>
@@ -64,6 +66,14 @@
     <input id="soundVolume" type="range" min="0" max="100" step="1" value="70" aria-valuetext="70%">
     <output id="soundVolumeValue" for="soundVolume" aria-live="polite">70%</output>
   </div>
+  <fieldset id="timexAudioControls" hidden aria-describedby="timexSoundHelp">
+    <legend>Timex AY sound</legend>
+    <button id="timexSoundToggle" type="button" aria-pressed="false" aria-label="Enable Timex sound">Sound off</button>
+    <label for="timexVolume">Timex sound volume</label>
+    <input id="timexVolume" type="range" min="0" max="100" step="1" value="70" aria-valuetext="70%">
+    <output id="timexVolumeValue" for="timexVolume" aria-live="polite">70%</output>
+    <span id="timexSoundHelp" role="status">Timex sound is off until you enable it.</span>
+  </fieldset>
   <div id="timexModes" aria-hidden="true" aria-label="Timex television standard">
     <button type="button" data-locale="uk">Start PAL · TC2068</button>
     <button type="button" data-locale="us">Start NTSC · TS2068</button>

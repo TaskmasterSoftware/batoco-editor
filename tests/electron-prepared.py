@@ -155,6 +155,12 @@ with tempfile.TemporaryDirectory(prefix="batoco-electron-") as temp:
             assert page.locator("#runButton").is_enabled()
             page.locator("#romManageButton").click()
             page.wait_for_function("document.querySelector('#romDialog').open")
+            synthetic_os = bytearray([0xea]) * 16384
+            synthetic_os[0x1000:0x101b] = bytes([
+                0xa9,0x2d,0x8d,0x0e,0x02,0xa9,0xde,0x8d,0x0f,0x02,
+                0xa9,0x0e,0x85,0x18,0xa9,0x02,0x8d,0x07,0xfe,0xa9,
+                0x1f,0x8d,0x06,0xfe,0x4c,0x18,0xd0])
+            synthetic_os[0x3ffa:0x4000] = bytes([0x00,0xd0,0x00,0xd0,0x00,0xd0])
             for role, title in [("electronos", "Electron OS"), ("electronbasic2", "BASIC II")]:
                 page.wait_for_function(
                     "(text) => document.querySelector('#romDialogTitle').textContent.includes(text)",
@@ -162,12 +168,34 @@ with tempfile.TemporaryDirectory(prefix="batoco-electron-") as temp:
                 assert page.locator("#savedRomSelect option").count() == 0
                 page.locator("#romInput").set_input_files({
                     "name": f"{role}-test.rom", "mimeType": "application/octet-stream",
-                    "buffer": bytes(16384)})
+                    "buffer": bytes(synthetic_os if role == "electronos" else bytes([0xff]) * 16384)})
                 page.wait_for_function("document.querySelector('#romStatus').textContent.includes('Upload complete')")
                 page.locator("#romUseButton").click()
             page.locator("#romDialog").wait_for(state="hidden")
             saved = list((app / "roms/electron").glob("*.rom"))
             assert len(saved) == 2, saved
+
+            # Verify the editor keeps an accurate cassette state after closing Run.
+            page.locator("#source").fill('10 MODE 6\n20 PRINT "STATUS TEST"\n30 END')
+            page.locator("#runButton").click()
+            page.locator("#emulatorDialog[open]").wait_for(timeout=30_000)
+            page.wait_for_function(
+                "document.querySelector('#outputTitle').textContent.includes('Acorn Electron started')",
+                timeout=30_000)
+            page.wait_for_function(
+                "document.querySelector('#electronCassetteStatus').textContent.includes('Cassette')",
+                timeout=10_000)
+            page.locator("#emulatorClose").click()
+            page.locator("#emulatorDialog").wait_for(state="hidden")
+            page.wait_for_function("""() => {
+              const status = document.querySelector('#electronCassetteStatus');
+              return !status.hidden && (
+                status.textContent.includes('playback complete') ||
+                status.textContent.includes('playback stopped when the emulator closed') ||
+                status.textContent.includes('closed before cassette playback started')
+              );
+            }""")
+            assert page.locator("#emulatorHost iframe").count() == 0
 
             # Exercise the isolated core runner with synthetic-only firmware.
             # This verifies frame startup and cleanup, not ROM compatibility.
@@ -181,6 +209,8 @@ with tempfile.TemporaryDirectory(prefix="batoco-electron-") as temp:
               const firmware = {os,basic:new Uint8Array(16384).fill(0xff)};
               const bytes = Uint8Array.from(atob(tapeData),c=>c.charCodeAt(0));
               const host = document.createElement('div'); document.body.append(host);
+              let latestMetrics = null;
+              let metricCount = 0;
               const audioForTest = () => ({
                 available:true, message:'', tones:[], muted:[], closed:false,
                 setTone(enabled,frequency){this.tones.push({enabled,frequency});},
@@ -190,13 +220,18 @@ with tempfile.TemporaryDirectory(prefix="batoco-electron-") as temp:
               for (let i=0;i<2;i++) {
                 const audio = audioForTest();
                 const options = {host,id:'ELECTRON',format:'uef',runner:'electron',
-                  title:'Acorn Electron',firmware,programBytes:bytes,audio};
+                  title:'Acorn Electron',firmware,programBytes:bytes,audio,
+                  onMetrics(metrics){latestMetrics=metrics;metricCount++;}};
                 const instance = await runLocalMachine(options);
                 const frame = host.querySelector('iframe');
                 const canvas = frame.contentDocument.querySelector('#screen');
                 if (frame.contentDocument.activeElement !== canvas)
                   throw Error('Electron keyboard was not focused');
                 await new Promise(resolve=>setTimeout(resolve,100));
+                if (!latestMetrics?.tapeStatus?.startsWith('Cassette '))
+                  throw Error('Electron cassette metrics did not reach the host');
+                if (frame.contentDocument.querySelector('#cassetteStatus').textContent !== latestMetrics.tapeStatus)
+                  throw Error('Electron cassette panel did not display the current cassette status');
                 if (!audio.tones.some(tone=>tone.enabled && tone.frequency===1000000/(16*32)))
                   throw Error('Electron sound registers did not reach the host audio path');
                 const toggle = frame.contentDocument.querySelector('#soundToggle');
@@ -206,9 +241,14 @@ with tempfile.TemporaryDirectory(prefix="batoco-electron-") as temp:
                 await new Promise(resolve=>setTimeout(resolve,50));
                 if (JSON.stringify(audio.muted)!=='[true,false]')
                   throw Error('Electron sound mute control did not reach the host');
+                const finalMetrics = latestMetrics;
+                const finalMetricCount = metricCount;
                 instance.exit();
                 if (host.children.length) throw Error('Electron runner was not removed on close');
                 if (!audio.closed) throw Error('Closing Electron did not release host audio');
+                await new Promise(resolve=>setTimeout(resolve,50));
+                if (latestMetrics !== finalMetrics || metricCount !== finalMetricCount)
+                  throw Error('Cassette status changed after the emulator closed');
               }
               const controller = new AbortController();
               const cancelledAudio = audioForTest();

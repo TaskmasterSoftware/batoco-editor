@@ -38,6 +38,7 @@ const wrapMachineOptions = $("#wrapMachineOptions");
 const wrapApplyButton = $("#wrapApply");
 const emulatorDialog = $("#emulatorDialog");
 const emulatorHost = $("#emulatorHost");
+const electronCassetteStatus = $("#electronCassetteStatus");
 const masterDfsDialog = $("#masterDfsDialog");
 const masterDfsProgram = $("#masterDfsProgram");
 const STORAGE_KEY = `batoco-editor-draft-v1:${location.pathname.replace(/[^/]*$/, "")}`;
@@ -95,6 +96,7 @@ createIssueReporter({
 });
 let emulatorAbort = null;
 let emulatorInstance = null;
+let electronCassetteMetrics = null;
 let pendingWrapRange = null;
 
 function selectedFormat() {
@@ -786,6 +788,12 @@ function endBuild() {
 async function launchAdapter(adapter, result, programBytes, audio = null, launchOptions = {}) {
   disposeEmulator();
   emulatorAbort = new AbortController();
+  const isElectron = adapter.model === "electron-os-basic2";
+  electronCassetteMetrics = null;
+  electronCassetteStatus.hidden = !isElectron;
+  if (isElectron) {
+    electronCassetteStatus.textContent = "Cassette mounted. Waiting for the Electron OS to start playback.";
+  }
   emulatorHost.textContent = "Starting local emulator…";
   $("#emulatorTitle").textContent = `${adapter.title} emulator`;
   $("#emulatorInstructions").textContent = adapter.instructions;
@@ -800,6 +808,17 @@ async function launchAdapter(adapter, result, programBytes, audio = null, launch
     programFilename: result.filename,
     ddi1: cpc464Ddi1Required() && $("#cpcDdi1Toggle").checked,
     audio,
+    onMetrics: isElectron ? metrics => {
+      electronCassetteMetrics = metrics;
+      electronCassetteStatus.textContent = metrics.tapeStatus ||
+        (metrics.tapeFinished
+          ? `Cassette playback complete — ${Number(metrics.tapeBytesDelivered || 0).toLocaleString()} bytes delivered. BASIC may still be loading.`
+          : metrics.tapeMotorOn
+          ? `Cassette playing — ${Number(metrics.tapeBytesDelivered || 0).toLocaleString()} bytes delivered.`
+          : metrics.tapeBytesDelivered > 0
+          ? `Cassette paused — ${Number(metrics.tapeBytesDelivered).toLocaleString()} bytes delivered.`
+          : "Cassette ready — waiting for the Electron OS to start playback.");
+    } : undefined,
     onError: error => {
       if (emulatorDialog.open) emulatorDialog.close();
       renderDiagnostics([{ level: "error", message: error.message }], "Run failed", "error");
@@ -998,6 +1017,18 @@ async function chooseSavedRom(runAfterSelection = false) {
 }
 
 function disposeEmulator() {
+  if (!electronCassetteStatus.hidden) {
+    const metrics = electronCassetteMetrics;
+    if (metrics?.tapeFinished) {
+      electronCassetteStatus.textContent = metrics.tapeStatus ||
+        `Cassette playback complete — ${Number(metrics.tapeBytesDelivered || 0).toLocaleString()} bytes delivered. BASIC may still be loading.`;
+    } else if (metrics) {
+      electronCassetteStatus.textContent =
+        `Cassette playback stopped when the emulator closed — ${Number(metrics.tapeBytesDelivered || 0).toLocaleString()} bytes delivered; playback did not finish.`;
+    } else {
+      electronCassetteStatus.textContent = "Emulator closed before cassette playback started.";
+    }
+  }
   emulatorAbort?.abort();
   emulatorAbort = null;
   if (emulatorInstance) {

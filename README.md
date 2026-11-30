@@ -18,6 +18,16 @@ HTTP/subfolder/concurrency checks use only Python's standard library and PHP:
 and a local Chromium browser: `python3 tests/editor-browser.py` with
 `BATOCO_TEST_URL` pointing at the running editor (or the Replit dev domain).
 These are developer tools only; nothing in `pyproject.toml` is needed by XAMPP.
+`python3 tests/cpc-audio-controls.py` runs the firmware-free CPC sound controls
+in Chromium, Firefox and WebKit (the Safari engine). On a supported host, install
+matching runtimes with `python3 -m playwright install chromium firefox webkit`
+and the browsers' system dependencies. Chromium can also use a local `chromium`
+executable. Each engine reports `PASS`, `FAIL`, or `UNAVAILABLE`; missing runtimes
+are not passes. Use `--require-all-browsers` in CI to reject incomplete coverage,
+or `--browsers firefox webkit` to select engines. A scenario failure or having no
+available browsers always exits unsuccessfully.
+`python3 tests/cpc-audio-controls-harness.py` checks these result/exit rules
+without launching browsers.
 `python3 tests/syntax-browser.py` checks automatic machine-aware syntax warnings,
 conditional exclusions, source-line navigation, and non-blocking builds.
 `python3 tests/native-token-streams.py` checks documented Atari string and numeric

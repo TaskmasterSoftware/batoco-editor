@@ -118,13 +118,32 @@ selected exact emulator model before adding PET roles.
 
 The Timex and clone roles are also available for development and testing:
 - TS2068/TC2068: 16 KiB HOME ROM and 8 KiB EXROM.
+- TC2048: a separate 16 KiB Spectrum-compatible ROM.
+- TS1500: a separate 8 KiB ZX81-family ROM with 16 KiB built-in RAM.
+- TK85: a separate 10 KiB ROM image; the TK85 is a Microdigital TS1500-compatible clone.
+- TK90X and TK95: separate 16 KiB Spectrum-clone ROM images.
 - Lambda 1: 8 KiB BASIC plus a separate 512-byte character image (see above).
 - Lambda 2: 8 KiB colour BASIC plus a separate 512-byte character image.
 - NF300: a separate 8 KiB image.
-Timex uses a prepared TS2068/TC2068 core and PAL/NTSC selector, but Run is
-disabled until matching permitted firmware proves the converter's Timex BASIC
-extensions. NF300 currently uses only a ZX81 CPU/display loading scaffold;
+Timex TAP/TZX/WAV/raw Run uses the TS2068/TC2068 core and PAL/NTSC selector.
+Generated WAV loads through the cassette input; raw Run uses a temporary TAP
+wrapper while leaving the raw download unchanged. At the HOME
+prompt you may upload a combined 24 KiB TS2068 image: its first 16 KiB is saved
+as HOME and its final 8 KiB as EXROM, without changing the original file.
+Both roles remain separate in timex2068/. The supplied TS2068 firmware passed
+calculated BASIC output and ON ERR handling in both timing modes. A separate
+TC2068 firmware set remains unverified. One TS2068 AY tone sequence is verified;
+sound is off until enabled in the isolated runner. Other sound features are not
+verified. NF300 currently uses only a ZX81 CPU/display loading scaffold;
 its Run adapter remains disabled. Lambda 1 and 2 have their own Run modes.
+TC2048 and TS1500 have verified BASIC Run using their own cores and ROMs:
+TC2048 accepts TAP/TZX/WAV/raw; TS1500 accepts native P images and WAV cassette
+output with built-in 16 KiB RAM.
+The three Microdigital models have separate folders and roles, but their Run
+adapters remain disabled. Related-core BASIC calculations succeeded; that does
+not establish exact hardware support. TK85 needs its extra 2 KiB ROM mapping,
+and TK90X/TK95 need model-specific timing, ULA and extension verification.
+The TK-series files are not interchangeable with Timex firmware.
 
 Machine folders:
 - spectrum48/: Spectrum 48K
@@ -136,6 +155,7 @@ Machine folders:
   c64basic.rom and c64kernal.rom
 - zx80/ and zx81/: the matching single BASIC ROM
 - timex2068/: home.rom and exrom.rom
+- tc2048/, ts1500/, tk85/, tk90/ and tk95/: each model's separate ROM image
 - lambda1/, lambda2/ and nf300/: one matching ROM for each target
 - cpc464/, cpc664/ and cpc6128/: os.rom, basic.rom and (where supported)
   amsdos.rom. Existing role-prefixed CPC names also work.

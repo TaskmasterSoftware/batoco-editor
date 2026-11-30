@@ -51,18 +51,52 @@ else:
     parser.error("Electron OS must be 16 KiB, or 32 KiB with one exact BASIC II half")
 firmware.pop("OS image")
 
-source = '''10 MODE 1
-20 S=0:FOR I=1 TO 5:S=S+I:NEXT
-30 IF S<>15 THEN PRINT "ARITH FAIL":END
-40 PRINT "ELECTRON PASS ";S
-45 ?&FE07=2:?&FE06=31
-50 INPUT "KEY?";K$
-55 ?&FE07=0
-60 IF K$<>"YES" THEN PRINT "KEY FAIL":END
-70 ?&4000=123
-80 IF ?&4000<>123 THEN PRINT "RAM FAIL":END
-90 PRINT "INPUT RAM PASS"
-100 END'''
+source = "\n".join([
+    "10 MODE 1",
+    "20 S=0:FOR I=1 TO 5:S=S+I:NEXT",
+    '30 IF S<>15 THEN PRINT "ARITH FAIL":END',
+    *[f"{line} REM MULTI BLOCK TAPE BOUNDARY FILLER 0123456789"
+      for line in range(40, 190, 10)],
+    '200 PRINT "ELECTRON PASS ";S',
+    "205 ?&FE07=2:?&FE06=31",
+    '210 INPUT "KEY?";K$',
+    "215 ?&FE07=0",
+    '220 IF K$<>"YES" THEN PRINT "KEY FAIL":END',
+    "230 ?&4000=123",
+    '240 IF ?&4000<>123 THEN PRINT "RAM FAIL":END',
+    '250 PRINT "BLOCK TWO PASS"',
+    '260 PRINT "INPUT RAM PASS"',
+    "270 END",
+])
+
+
+def electron_uef_blocks(cassette):
+    """Return Electron cassette data-block metadata and program payloads."""
+    view = memoryview(cassette)
+    assert cassette.startswith(b"UEF File!\x00\x0a\x00")
+    offset = 12
+    blocks = []
+    while offset < len(view):
+        assert offset + 6 <= len(view), "Truncated UEF chunk header"
+        chunk_type = int.from_bytes(view[offset:offset + 2], "little")
+        chunk_length = int.from_bytes(view[offset + 2:offset + 6], "little")
+        offset += 6
+        assert offset + chunk_length <= len(view), "Truncated UEF chunk"
+        chunk = view[offset:offset + chunk_length]
+        if chunk_type == 0x0100:
+            assert chunk[0] == 0x2a, "Invalid Electron cassette data block"
+            name_end = chunk[1:].tobytes().index(0) + 1
+            fields_start = name_end + 1
+            block_number = int.from_bytes(chunk[fields_start + 8:fields_start + 10], "little")
+            data_length = int.from_bytes(chunk[fields_start + 10:fields_start + 12], "little")
+            flags = chunk[fields_start + 12]
+            payload_start = fields_start + 19
+            payload = bytes(chunk[payload_start:payload_start + data_length])
+            assert len(payload) == data_length, "Truncated Electron block payload"
+            assert payload_start + data_length + 2 == len(chunk), "Unexpected Electron block trailer"
+            blocks.append((block_number, flags, payload))
+        offset += chunk_length
+    return blocks
 
 with tempfile.TemporaryDirectory(prefix="batoco-electron-real-") as temp:
     temp_path = Path(temp)
@@ -145,6 +179,15 @@ with tempfile.TemporaryDirectory(prefix="batoco-electron-real-") as temp:
                 assert program != cassette
                 assert cassette.startswith(b"UEF File!\x00")
                 assert archive.testzip() is None
+                data_blocks = electron_uef_blocks(cassette)
+                assert len(data_blocks) >= 2, "Electron proof cassette must span multiple UEF data blocks"
+                assert [number for number, _, _ in data_blocks] == list(range(len(data_blocks)))
+                assert [flags for _, flags, _ in data_blocks[:-1]] == [0] * (len(data_blocks) - 1)
+                assert data_blocks[-1][1] == 0x80, "Final Electron tape block must carry the last-block flag"
+                assert b"".join(payload for _, _, payload in data_blocks) == program, \
+                    "UEF data blocks must preserve the paired .bbc program bytes"
+                assert b"BLOCK TWO PASS" in b"".join(payload for _, _, payload in data_blocks[1:]), \
+                    "The BASIC success marker must be stored after the first UEF data block"
 
             run_tape = base64.b64decode(built["runTape"]["data"])
             assert cassette == run_tape, "Electron Run must play the paired .uef download unchanged"
@@ -237,7 +280,7 @@ with tempfile.TemporaryDirectory(prefix="batoco-electron-real-") as temp:
             page.wait_for_function("window.__electronOutput.includes('INPUT RAM PASS')", timeout=30000)
             output = page.evaluate("window.__electronOutput")
             assert "ARITH FAIL" not in output and "KEY FAIL" not in output and "RAM FAIL" not in output
-            assert "ELECTRON PASS" in output and "INPUT RAM PASS" in output
+            assert "ELECTRON PASS" in output and "BLOCK TWO PASS" in output and "INPUT RAM PASS" in output
             metrics = page.evaluate("window.__electronMetrics")
             assert metrics and any(item["screenMode"] == 1 for item in metrics), metrics[-5:]
             assert all(item["tapeLoaded"] for item in metrics), metrics[-5:]

@@ -11,9 +11,10 @@ export function activeSourceLines(text, target) {
     while (line.trimEnd().endsWith("\\") && index + 1 < physical.length) {
       line = line.trimEnd().slice(0, -1) + physical[++index].trimStart();
     }
-    logical.push({ line: start + 1, logicalLine: logical.length + 1, text: line });
+    logical.push({ line: start + 1, endLine: index + 1, logicalLine: logical.length + 1, text: line });
   }
   const active = [];
+  const inactiveLines = [];
   const issues = [];
   let included = true;
   let block = null;
@@ -36,10 +37,15 @@ export function activeSourceLines(text, target) {
       included = kind === "machine" || kind === "machine-sub-type" ? matches : !matches;
       continue;
     }
+    if (!included) {
+      for (let sourceLine = entry.line; sourceLine <= entry.endLine; sourceLine++) {
+        inactiveLines.push(sourceLine);
+      }
+    }
     if (included && entry.text.trim() && !/^\s*#/.test(entry.text)) active.push(entry);
   }
   if (block) issues.push({ sourceLine: block.line, message: "This machine block needs #!end-machine:." });
-  return { active, logical, issues };
+  return { active, inactiveLines, logical, issues };
 }
 
 // Blank strings, REM comments and DATA payloads before examining punctuation.
@@ -56,7 +62,7 @@ function statements(text, apostropheComments) {
       if (char === '"') quoted = false;
       continue;
     }
-    if (char === '"') { quoted = true; code += data ? "" : "0"; continue; }
+    if (char === '"') { quoted = true; code += data ? "" : "?"; continue; }
     if (apostropheComments && char === "'") break;
     if (char === ":") {
       result.push({ code, data });
@@ -79,9 +85,121 @@ function statements(text, apostropheComments) {
   return { statements: result, unclosedString: quoted };
 }
 
+function jumpDestinationWarnings(active, labelsMode, target) {
+  const lineNumbers = new Set();
+  const labels = new Set();
+  const codeLines = [];
+  for (const entry of active) {
+    const text = entry.text.trim();
+    const label = text.match(/^@([A-Z][A-Z0-9]*):/i);
+    if (label) labels.add(label[1].toUpperCase());
+    const numbered = text.match(/^(\d+)\s*/);
+    if (numbered) lineNumbers.add(Number(numbered[1]));
+    let code = text.slice(numbered?.[0].length || 0);
+    if (labelsMode) code = code.replace(/^@[A-Z][A-Z0-9]*:\s*/i, "");
+    codeLines.push({ entry, code });
+  }
+
+  const keywords = new Set((target.keywords || []).map(word => word.trim().toUpperCase()));
+  const controls = [
+    ...(keywords.has("GOTO") ? ["GOTO"] : []),
+    ...(keywords.has("GO TO") ? ["GO\\s+TO"] : []),
+    ...(keywords.has("GOSUB") ? ["GOSUB"] : []),
+    ...(keywords.has("GO SUB") ? ["GO\\s+SUB"] : [])
+  ];
+  if (!controls.length) return [];
+  const controlPattern = new RegExp(`^(?:${controls.join("|")})\\b\\s*(.*)$`, "i");
+  const warnings = [];
+  const reported = new Set();
+  const checkDestination = (entry, operand, command) => {
+    const value = operand.trim().toUpperCase();
+    if (labelsMode) {
+      const reference = value.match(/^@([A-Z][A-Z0-9]*)$/);
+      if (reference && !labels.has(reference[1])) {
+        const key = `${entry.line}:${reference[1]}`;
+        if (!reported.has(key)) {
+          reported.add(key);
+          warnings.push({
+            sourceLine: entry.line,
+            kind: "semantic-warning",
+            message: `Possible missing ${command} destination @${reference[1]}; no active label has that name.`
+          });
+        }
+      }
+      return;
+    }
+    if (!/^\d+$/.test(value)) return; // Computed or otherwise non-literal destination.
+    const number = Number(value);
+    if (lineNumbers.has(number)) return;
+    const key = `${entry.line}:${number}`;
+    if (!reported.has(key)) {
+      reported.add(key);
+      warnings.push({
+        sourceLine: entry.line,
+        kind: "semantic-warning",
+        message: `Possible missing ${command} destination ${number}; no active line has that number.`
+      });
+    }
+  };
+  const scan = (entry, statement) => {
+    const text = statement.trim();
+    const direct = text.match(controlPattern);
+    if (direct) {
+      const command = direct[0].match(/^(GOTO|GO\s+TO|GOSUB|GO\s+SUB)\b/i)?.[1]
+        .toUpperCase().replace(/\s+/g, " ") || "jump";
+      checkDestination(entry, direct[1], command);
+      return;
+    }
+    // CPC BASIC uses line zero to disable its ON ERROR trap.
+    if (/^ON\s+ERROR\s+(?:GOTO|GO\s+TO)\s+0$/i.test(text)) return;
+    if (target.family === "Atari" && /^TRAP\s+0$/i.test(text)) return;
+    if (target.family === "Atari" && keywords.has("TRAP")) {
+      const trap = text.match(/^TRAP\b\s*(.*)$/i);
+      if (trap) {
+        checkDestination(entry, trap[1], "TRAP");
+        return;
+      }
+    }
+    // ON expression GOTO/GOSUB accepts a list of destinations.
+    if (/^ON\b/i.test(text)) {
+      const onJump = text.match(new RegExp(`\\b(${controls.join("|")})\\b\\s*(.*)$`, "i"));
+      if (onJump) {
+        for (const operand of onJump[2].split(",")) {
+          checkDestination(entry, operand, onJump[1].toUpperCase().replace(/\s+/g, " "));
+        }
+      }
+      return;
+    }
+    // In dialects where THEN itself transfers to a line, a bare literal is
+    // a destination. Explicit GOTO/GOSUB in the THEN branch uses the normal path.
+    if (/^IF\b/i.test(text) && keywords.has("THEN")) {
+      const then = text.match(/\bTHEN\b\s*(.*)$/i);
+      if (!then) return;
+      const branch = then[1].trim();
+      const explicit = branch.match(controlPattern);
+      if (explicit) {
+        const command = explicit[0].match(/^(GOTO|GO\s+TO|GOSUB|GO\s+SUB)\b/i)?.[1]
+          .toUpperCase().replace(/\s+/g, " ") || "jump";
+        checkDestination(entry, explicit[1], command);
+      } else if (/^(?:\d+|@[A-Z][A-Z0-9]*)$/i.test(branch)) {
+        checkDestination(entry, branch, "THEN");
+      }
+    }
+  };
+
+  for (const { entry, code } of codeLines) {
+    const scanned = statements(code, ["MSX", "Amstrad"].includes(target.family)).statements;
+    for (const { code: statement, data } of scanned) {
+      if (!data) scan(entry, statement);
+    }
+  }
+  return warnings;
+}
+
 export function analyzeSyntax(text, target, { labels = false } = {}) {
   const result = activeSourceLines(text, target);
   const issues = [...result.issues];
+  const warnings = jumpDestinationWarnings(result.active, labels, target);
   const words = new Set((target.keywords || []).map(word => word.trim().toUpperCase()));
   const vocabulary = [...words].filter(word => /^[A-Z]/.test(word)).sort((a, b) => b.length - a.length);
   const supportsAssembler = ["BBCMODELA", "BBCMICRO", "BBCMASTER", "ELECTRON", "ACORNATOM"].includes(target.id);
@@ -159,7 +277,7 @@ export function analyzeSyntax(text, target, { labels = false } = {}) {
       }
     }
   }
-  return { ...result, issues };
+  return { ...result, issues, warnings };
 }
 
 export function converterIssueSourceLine(message, analysis) {

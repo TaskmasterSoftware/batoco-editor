@@ -20,6 +20,14 @@ const factories = {
   C128: () => new C128Machine(),
   ZX80: () => new Zx8xMachine("zx80"),
   ZX81: () => new Zx8xMachine("zx81"),
+  TC2048: () => new Spectrum("tc2048"),
+  TS1500: () => new Zx8xMachine("ts1500"),
+  // The three Microdigital targets are scaffolds only until their own ROM and
+  // hardware behavior are verified. TK85 shares the TS1500's ZX81-family base;
+  // TK90/TK95 currently use the 48K Spectrum-compatible base.
+  TK85: () => new Zx8xMachine("ts1500"),
+  TK90: () => new Spectrum("zx48k"),
+  TK95: () => new Spectrum("zx48k"),
   PLUS3: () => new Spectrum("zx128kplus3"),
   TIMEX: (locale: "uk" | "us" = "uk") => new Spectrum("ts2068", null, locale),
   CPC464: () => new CpcMachine("cpc464"),

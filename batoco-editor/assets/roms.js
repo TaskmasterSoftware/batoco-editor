@@ -25,7 +25,7 @@ export function createRomPicker() {
     if (role.startsWith("cpc6128")) return "cpc6128";
     if (role.startsWith("plus3")) return "spectrum-plus3";
     if (role === "spectrum48") return "spectrum48";
-    for (const prefix of ["c64", "vic20", "plus4", "c128", "zx80", "zx81", "timex2068", "lambda1", "lambda2", "nf300", "electron"]) {
+    for (const prefix of ["c64", "vic20", "plus4", "c128", "zx80", "zx81", "timex2068", "tc2048", "ts1500", "tk85", "tk90", "tk95", "lambda1", "lambda2", "nf300", "electron"]) {
       if (role.startsWith(prefix)) return prefix;
     }
     throw new Error(`No ROM folder is configured for ${role}.`);
@@ -171,22 +171,51 @@ export function createRomPicker() {
     const file = input.files?.[0];
     input.value = "";
     if (!file) return;
-    if (file.size !== profile.bytes || !/\.(?:rom|bin)$/i.test(file.name)) {
+    const combinedTimex = profile.role === "timex2068home" && file.size === 24576;
+    if ((!combinedTimex && file.size !== profile.bytes) || !/\.(?:rom|bin)$/i.test(file.name)) {
       status.textContent = `Choose a ${profile.bytes / 1024} KiB ${profile.title} .rom or .bin file. The ROM must be obtained separately.`;
       return;
     }
     const current = generation;
     busy(true);
-    status.textContent = "Saving ROM in the local roms folder…";
+    status.textContent = combinedTimex
+      ? "Splitting the combined TS2068 ROM into its HOME and EXROM roles…"
+      : "Saving ROM in the local roms folder…";
+    let savedHome = null;
     try {
-      const body = new FormData();
-      body.append("rom", file, file.name);
-      body.append("role", profile.role);
-      const payload = await request("api.php?action=roms", {
-        method: "POST", headers: { "X-CSRF-Token": csrfToken }, body
-      });
+      const saveRole = async (role, bytes, filename) => {
+        const body = new FormData();
+        body.append("rom", bytes, filename);
+        body.append("role", role);
+        return request("api.php?action=roms", {
+          method: "POST", headers: { "X-CSRF-Token": csrfToken }, body
+        });
+      };
+      let payload;
+      if (combinedTimex) {
+        const stem = file.name.replace(/\.(?:rom|bin)$/i, "") || "ts2068";
+        const homeBytes = file.slice(0, 16384, "application/octet-stream");
+        const exromBytes = file.slice(16384, 24576, "application/octet-stream");
+        payload = await saveRole("timex2068home", homeBytes, `${stem}-home.rom`);
+        savedHome = payload.rom;
+        if (!savedHome || savedHome.bytes !== 16384 || typeof savedHome.filename !== "string") {
+          throw new Error("The server did not confirm the saved 16 KiB HOME ROM.");
+        }
+        if (!dialog.open || generation !== current) return;
+        try {
+          const exromPayload = await saveRole("timex2068exrom", exromBytes, `${stem}-exrom.rom`);
+          const savedExrom = exromPayload.rom;
+          if (!savedExrom || savedExrom.bytes !== 8192 || typeof savedExrom.filename !== "string") {
+            throw new Error("The server did not confirm the saved 8 KiB EXROM.");
+          }
+        } catch (error) {
+          throw new Error(`The HOME ROM was saved, but EXROM could not be saved: ${error.message} Upload the same combined image again to retry.`);
+        }
+      } else {
+        payload = await saveRole(profile.role, file, file.name);
+      }
       if (!dialog.open || generation !== current) return;
-      const saved = payload.rom;
+      const saved = combinedTimex ? savedHome : payload.rom;
       if (!saved || saved.bytes !== profile.bytes || typeof saved.filename !== "string") {
         throw new Error("The server response did not confirm a saved ROM. Check the machine folder and try again.");
       }
@@ -195,7 +224,9 @@ export function createRomPicker() {
       option.textContent = saved.filename;
       select.replaceChildren(option);
       select.value = saved.filename;
-      status.textContent = `Upload complete. Saved to roms/${profile.machineFolder}/. Click “Use selected ROM” to continue.`;
+      status.textContent = combinedTimex
+        ? "Combined TS2068 image saved as HOME and EXROM in roms/timex2068/. Click “Use selected ROM” to continue."
+        : `Upload complete. Saved to roms/${profile.machineFolder}/. Click “Use selected ROM” to continue.`;
       try {
         await refreshLibrary(current);
       } catch (error) {
@@ -262,7 +293,10 @@ export function createRomPicker() {
       const step = profile.firmwareStep && profile.firmwareTotal
         ? ` This is ROM ${profile.firmwareStep} of ${profile.firmwareTotal}.`
         : "";
-      document.querySelector("#romPickerDescription").textContent = `Choose a matching file already in roms/${profile.machineFolder}/, or upload a ${profile.bytes / 1024} KiB .rom or .bin file you have permission to use. No machine ROM is supplied.${step}`;
+      const uploadHelp = profile.role === "timex2068home"
+        ? "upload a 16 KiB HOME image or a combined 24 KiB TS2068 image (which is split into HOME and EXROM)"
+        : `upload a ${profile.bytes / 1024} KiB .rom or .bin file`;
+      document.querySelector("#romPickerDescription").textContent = `Choose a matching file already in roms/${profile.machineFolder}/, or ${uploadHelp} you have permission to use. No machine ROM is supplied.${step}`;
       document.querySelector("#savedRomLabel").textContent = `Saved ${profile.title} files (${profile.bytes / 1024} KiB)`;
       csrfToken = token;
       choice = null;

@@ -36,6 +36,11 @@ function editorCatalog(): array
         'SPECTRUM' => ['ZX Spectrum', 'Sinclair', 'Sinclair BASIC · standard-speed tape'],
         'PLUS3' => ['ZX Spectrum +3', 'Sinclair', 'Sinclair BASIC · +3DOS disk file'],
         'TIMEX' => ['Timex', 'Timex', 'Spectrum-compatible BASIC with Timex extensions'],
+        'TC2048' => ['Timex Computer 2048', 'Timex', 'Spectrum-compatible BASIC · TC2048 hardware'],
+        'TS1500' => ['Timex Sinclair 1500', 'Timex', 'ZX81 BASIC · built-in 16 KiB RAM'],
+        'TK85' => ['Microdigital TK85', 'Microdigital', 'Timex 1500-compatible BASIC · built-in 16 KiB RAM'],
+        'TK90' => ['Microdigital TK90X', 'Microdigital', 'Spectrum-compatible BASIC · TK90X hardware'],
+        'TK95' => ['Microdigital TK95', 'Microdigital', 'Spectrum-compatible BASIC · TK95 hardware'],
         'ZX81' => ['ZX81', 'Sinclair', 'ZX81 BASIC · P memory image'],
         'ZX80' => ['ZX80', 'Sinclair', 'Integer BASIC · O memory image'],
         'LAMBDA1' => ['Lambda 8300', 'Lambda', 'Lambda BASIC · memory image'],
@@ -96,7 +101,9 @@ function editorCatalog(): array
         $tokens = array_keys($keywords);
         sort($tokens);
         switch ($id) {
-            case 'SPECTRUM': case 'TIMEX': $formats = ['tap', 'tzx', 'wav', 'raw']; break;
+            case 'SPECTRUM': case 'TIMEX': case 'TC2048': case 'TK90': case 'TK95':
+                $formats = ['tap', 'tzx', 'wav', 'raw']; break;
+            case 'TS1500': case 'TK85': $formats = ['p', 'wav']; break;
             case 'C64': $formats = ['prg', 'd64', 'raw']; break;
             case 'VIC20': case 'PET': case 'CBM': case 'PLUS4': case 'C128':
                 $formats = ['prg', 'raw']; break;
@@ -119,7 +126,9 @@ function editorCatalog(): array
         }
         $warning = null;
         $runAdapters = [];
-        if ($id === 'NEXT') {
+        if (in_array($id, ['TK85', 'TK90', 'TK95'], true)) {
+            $warning = 'Only the standard compatible BASIC subset is currently tokenized. Microdigital-specific commands and characters are not yet verified; Run remains disabled until exact hardware support is available.';
+        } elseif ($id === 'NEXT') {
             $warning = 'Experimental: the bundled converter uses ZX81 token tables for Next. Output is not reliable Next BASIC; use Spectrum or +3 for compatible programs.';
         } elseif ($id === 'ATARI800XL') {
             $warning = 'Choose Atari 800XL Revision B or Revision C; the original target is ambiguous because both BASIC ROM revisions were used.';
@@ -139,6 +148,30 @@ function editorCatalog(): array
                 'emulator' => 'c64js', 'format' => 'prg', 'model' => 'c64',
                 'requiresRom' => true,
             ];
+        }
+        if ($id === 'TIMEX') {
+            foreach (['tap', 'tzx', 'wav', 'raw'] as $timexFormat) {
+                $runAdapters[] = [
+                    'emulator' => 'zx84', 'format' => $timexFormat, 'model' => 'ts2068',
+                    'requiresRom' => true,
+                ];
+            }
+        }
+        if ($id === 'TC2048') {
+            foreach (['tap', 'tzx', 'wav', 'raw'] as $format) {
+                $runAdapters[] = [
+                    'emulator' => 'zx84', 'format' => $format, 'model' => strtolower($id),
+                    'requiresRom' => true,
+                ];
+            }
+        }
+        if ($id === 'TS1500') {
+            foreach (['p', 'wav'] as $format) {
+                $runAdapters[] = [
+                    'emulator' => 'zx84', 'format' => $format, 'model' => strtolower($id),
+                    'requiresRom' => true,
+                ];
+            }
         }
         if ($id === 'VIC20') {
             $runAdapters[] = [

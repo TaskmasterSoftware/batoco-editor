@@ -238,7 +238,7 @@ with sync_playwright() as playwright, tempfile.TemporaryDirectory() as temp:
       }
       return { count: catalog.machines.length, failures };
     }""")
-    check(examples["count"] == 40 and not examples["failures"],
+    check(examples["count"] == 45 and not examples["failures"],
           "Machine examples did not all build: " + repr(examples["failures"]))
     for machine_id in ["SPECTRUM", "PLUS3", "TIMEX", "ZX81", "ZX80", "LAMBDA1",
                        "LAMBDA2", "NF300", "C64", "VIC20", "PET", "CBM", "PLUS4",
@@ -407,7 +407,7 @@ with sync_playwright() as playwright, tempfile.TemporaryDirectory() as temp:
     wrap_button.click()
     check(page.locator("#wrapDialog").is_visible(), "Machine picker did not open")
     check("Lines 2–2" in page.locator("#wrapLineSummary").inner_text(), "Partial selection did not expand to its complete line")
-    check(page.locator("#wrapMachineOptions input").count() == 40, "Machine picker did not use the complete converter catalog")
+    check(page.locator("#wrapMachineOptions input").count() == 45, "Machine picker did not use the complete converter catalog")
     c64_option = page.locator('#wrapMachineOptions input[value="C64"]')
     spectrum_option = page.locator('#wrapMachineOptions input[value="SPECTRUM"]')
     check(c64_option.is_checked(), "Current machine was not preselected")

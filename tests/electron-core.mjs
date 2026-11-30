@@ -13,24 +13,34 @@ function chunk(type, data) {
   return bytes;
 }
 
-function electronUef({ timing = false } = {}) {
-  const block = new Uint8Array(28);
-  block.set([0x2a, 84, 69, 83, 84, 0], 0);
-  const blockView = new DataView(block.buffer);
-  blockView.setUint32(6, 0xffff0e00, true);
-  blockView.setUint32(10, 0xffff0e00, true);
-  blockView.setUint16(14, 0, true);
-  blockView.setUint16(16, 1, true);
-  block[18] = 0x80;
-  block[25] = 0x0d;
+function electronUef({ timing = false, blocks = 1 } = {}) {
+  const dataBlocks = Array.from({ length: blocks }, (_, index) => {
+    const block = new Uint8Array(28);
+    block.set([0x2a, 84, 69, 83, 84, 0], 0);
+    const blockView = new DataView(block.buffer);
+    blockView.setUint32(6, 0xffff0e00, true);
+    blockView.setUint32(10, 0xffff0e00, true);
+    blockView.setUint16(14, index, true);
+    blockView.setUint16(16, 1, true);
+    block[18] = index === blocks - 1 ? 0x80 : 0;
+    block[25] = 0x0d + index;
+    return block;
+  });
   const parts = [
     Uint8Array.of(0x55, 0x45, 0x46, 0x20, 0x46, 0x69, 0x6c, 0x65, 0x21, 0, 0x0a, 0),
     chunk(0x0005, Uint8Array.of(0x10))
   ];
   if (timing) parts.push(chunk(0x0111, Uint8Array.of(4, 0, 0xdc, 0x2e)));
-  parts.push(chunk(0x0100, block));
+  for (const [index, block] of dataBlocks.entries()) {
+    parts.push(chunk(0x0100, block));
+    if (timing) parts.push(chunk(0x0110, Uint8Array.of(0xe0, 0x2e)));
+    if (index < dataBlocks.length - 1) {
+      const gap = new Uint8Array(4);
+      new DataView(gap.buffer).setFloat32(0, 0.25, true);
+      parts.push(chunk(0x0116, gap));
+    }
+  }
   if (timing) {
-    parts.push(chunk(0x0110, Uint8Array.of(0xe0, 0x2e)));
     const gap = new Uint8Array(4);
     new DataView(gap.buffer).setFloat32(0, 0.25, true);
     parts.push(chunk(0x0116, gap));
@@ -48,6 +58,11 @@ const tapeBytes = electronUef();
 assert.equal(inspectElectronUef(tapeBytes).filter(event => event.type === "data").length, 1);
 assert.deepEqual(inspectElectronUef(electronUef({ timing: true })).map(event => event.type),
   ["carrier", "data", "carrier", "gap"]);
+const multiBlockTape = electronUef({ blocks: 2 });
+assert.equal(inspectElectronUef(multiBlockTape).filter(event => event.type === "data").length, 2,
+  "Electron UEF parser must retain each data block across a boundary");
+assert.deepEqual(inspectElectronUef(multiBlockTape).map(event => event.type),
+  ["data", "gap", "data"], "Electron UEF playback must preserve the inter-block gap");
 assert.throws(() => inspectElectronUef(tapeBytes.slice(1)), /UEF/);
 assert.throws(() => inspectElectronUef(new Uint8Array()), /UEF/);
 
@@ -142,7 +157,7 @@ assert(observed, "Read-only CPU instruction observer was not called");
 
 const machine = prepareAcornElectron({
   firmware: { os, basic },
-  tapeBytes
+  tapeBytes: multiBlockTape
 });
 assert.equal(machine.loaded, true, "Electron UEF was not mounted");
 machine.memory.loadRam(0x20e, Uint8Array.of(0x2d, 0xde));
@@ -150,7 +165,9 @@ machine.memory.loadRam(0x18, Uint8Array.of(0x0e));
 machine.sheila.write(0xfe07, 0x40);
 for (let frame = 0; frame < 120; frame++) machine.tick();
 assert.equal(machine.frameCount, 120);
-assert(machine.cassetteBytesDelivered > 0, "Electron UEF bytes did not reach the cassette register");
+assert.equal(machine.cassetteBytesDelivered, 56,
+  "Electron UEF playback must deliver bytes from both data blocks");
+assert(machine.tapeFinished, "Electron UEF playback did not advance past the second data block");
 assert(machine.started, "Electron did not type CHAIN \"\" through the keyboard");
 assert.equal(machine.memory.readRam(0x18, 1)[0], 0x0e, "Electron PAGE must be a page number, not a little-endian address");
 assert.equal(machine.memory.readRam(0x19, 1)[0], 0, "Electron loader clobbered the adjacent zero-page variable");

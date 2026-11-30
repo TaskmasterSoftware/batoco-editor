@@ -1,3 +1,5 @@
+import { activeSourceLines } from "./syntax-rules.js";
+
 const escapeHTML = value => value.replace(/[&<>"']/g, char => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
 }[char]));
@@ -222,11 +224,19 @@ export function createLanguage(machine) {
     keywords,
     directives,
     complete,
-    highlight: (source, errorLines = new Set()) => source.split("\n").map((line, index) => {
-      const content = highlightLine(line);
-      return errorLines.has(index + 1)
-        ? `<span class="syntax-error-line">${content}</span>`
-        : content;
-    }).join("\n")
+    highlight: (source, errorLines = new Set()) => {
+      const inactiveLines = machine?.id
+        ? new Set(activeSourceLines(source, machine).inactiveLines)
+        : new Set();
+      return source.split("\n").map((line, index) => {
+        const content = highlightLine(line);
+        const highlightedContent = inactiveLines.has(index + 1)
+          ? `<span class="inactive-machine-line">${content}</span>`
+          : content;
+        return errorLines.has(index + 1)
+          ? `<span class="syntax-error-line">${highlightedContent}</span>`
+          : highlightedContent;
+      }).join("\n");
+    }
   };
 }

@@ -77,7 +77,7 @@ with tempfile.TemporaryDirectory(prefix="batoco-release-test-") as root:
         check("no-store" in headers["Cache-Control"], "Catalog session token should not be cached")
         catalog = json.loads(body)
         token = catalog["csrfToken"]
-        check(len(catalog["machines"]) == 40, "Catalog machine list wrong")
+        check(len(catalog["machines"]) == 45, "Catalog machine list wrong")
         status, headers, body = request("api.php?action=library")
         library = json.loads(body)["files"]
         check(status == 200 and len(library) == 50, "Library did not list the 50 supplied BASIC files")

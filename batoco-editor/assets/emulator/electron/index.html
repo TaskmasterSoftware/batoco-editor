@@ -8,17 +8,24 @@ html,body{margin:0;background:#080b12;color:#fff;font:14px system-ui}
 canvas{display:block;width:100%;max-height:65vh;object-fit:contain;image-rendering:pixelated;outline-offset:-3px}
 canvas:focus{outline:2px solid #9bbcff}
 p{margin:8px}
-.audio-controls{display:flex;align-items:center;gap:10px;margin:8px}
+.audio-controls{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:8px}
 .audio-controls button{border:1px solid #8296ba;border-radius:4px;background:#182337;color:#fff;padding:6px 10px;font:inherit;cursor:pointer}
-.audio-controls button:focus-visible{outline:2px solid #9bbcff;outline-offset:2px}
+.audio-controls button:focus-visible,.audio-controls input:focus-visible{outline:2px solid #9bbcff;outline-offset:2px}
 .audio-controls button:disabled{opacity:.6;cursor:not-allowed}
+.audio-controls input{width:120px;accent-color:#9bbcff}
+.audio-controls output{min-width:4ch}
 .audio-help{color:#c5d0e2}
+.cassette-status{margin:8px;padding:8px 10px;border-left:3px solid #9bbcff;background:#111b2a;color:#e2e9f5;line-height:1.45}
 </style>
 <canvas id="screen" width="640" height="512" tabindex="0" aria-label="Acorn Electron display and keyboard"></canvas>
 <div class="audio-controls" aria-label="Electron sound controls">
   <button id="soundToggle" type="button" aria-pressed="false" aria-label="Mute Electron sound" disabled>Sound on</button>
+  <label for="soundVolume">Electron volume</label>
+  <input id="soundVolume" type="range" min="0" max="100" step="1" value="100" aria-valuetext="100%" disabled>
+  <output id="soundVolumeValue" for="soundVolume">100%</output>
   <span id="soundHelp" class="audio-help" role="status">Electron sound controls are loading.</span>
 </div>
+<p id="cassetteStatus" class="cassette-status" role="status" aria-live="polite">Cassette status is loading.</p>
 <p>Click the display to type. The generated UEF cassette is connected; disk access is unavailable.</p>
 <script>var ElkJs = {};</script>
 <script src="../../../third-party/elkjs/src/sheila.js"></script>

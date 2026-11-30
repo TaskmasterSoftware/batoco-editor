@@ -51,6 +51,11 @@ function editorRomRoles(): array
         'plus3basic' => ['machine' => 'spectrum-plus3', 'bytes' => 16384, 'aliases' => ['basic', 'rom3']],
         'timex2068home' => ['machine' => 'timex2068', 'bytes' => 16384, 'aliases' => ['home']],
         'timex2068exrom' => ['machine' => 'timex2068', 'bytes' => 8192, 'aliases' => ['exrom']],
+        'tc2048' => ['machine' => 'tc2048', 'bytes' => 16384, 'aliases' => ['rom', 'tc2048']],
+        'ts1500' => ['machine' => 'ts1500', 'bytes' => 8192, 'aliases' => ['rom', 'ts1500']],
+        'tk85' => ['machine' => 'tk85', 'bytes' => 10240, 'aliases' => ['rom', 'tk85']],
+        'tk90' => ['machine' => 'tk90', 'bytes' => 16384, 'aliases' => ['rom', 'tk90', 'tk90x']],
+        'tk95' => ['machine' => 'tk95', 'bytes' => 16384, 'aliases' => ['rom', 'tk95']],
         'lambda1' => ['machine' => 'lambda1', 'bytes' => 8192, 'aliases' => ['rom', 'basic', 'lambda8300']],
         'lambda1characters' => ['machine' => 'lambda1', 'bytes' => 512, 'aliases' => ['characters', 'charset', 'lambda8300characterset']],
         'lambda2' => ['machine' => 'lambda2', 'bytes' => 8192, 'aliases' => ['rom', 'basic', 'lambda8300colour']],
@@ -192,7 +197,7 @@ function editorCountRomFiles(): int
             if (!editorRomFilename($filename)) continue;
             $path = $directory.DIRECTORY_SEPARATOR.$filename;
             if (is_link($path) || !is_file($path)) continue;
-            if (in_array(filesize($path), [512, 4096, 8192, 16384], true)) $count++;
+            if (in_array(filesize($path), [512, 4096, 8192, 10240, 16384], true)) $count++;
         }
     }
     return $count;
@@ -234,7 +239,7 @@ function editorReadRom(string $file, ?string $role = null): array
         throw new InvalidArgumentException('That file does not match the selected firmware role and size.');
     }
     $bytes = file_get_contents($resolved, false, null, 0, 16385);
-    if ($bytes === false || !in_array(strlen($bytes), [512, 4096, 8192, 16384], true) ||
+    if ($bytes === false || !in_array(strlen($bytes), [512, 4096, 8192, 10240, 16384], true) ||
         ($info !== null && strlen($bytes) !== $info['bytes'])) {
         throw new InvalidArgumentException('A saved ROM must match the selected firmware role and size.');
     }

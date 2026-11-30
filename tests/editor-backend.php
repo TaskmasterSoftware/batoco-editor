@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 ob_start();
 require_once dirname(__DIR__).'/batoco-editor/server/conversion.php';
+require_once dirname(__DIR__).'/batoco-editor/server/roms.php';
 $bootstrapOutput = ob_get_clean();
 $checks = 0;
 function check(bool $condition, string $message): void {
@@ -42,13 +43,47 @@ function tapBlocks(string $binary): array {
     return $blocks;
 }
 
+foreach (["10 ON ERR GO TO 100\n100 STOP\n", "10 on err reset: PRINT 1\n"] as $timexSource) {
+    $timexBuild = build($timexSource, 'TIMEX');
+    $timexBlocks = tapBlocks(base64_decode($timexBuild['data']));
+    $timexProgram = substr($timexBlocks[1], 1, -1);
+    check(ord($timexProgram[4]) === 123, 'Timex ON ERR was not emitted as its native token');
+    check(strpos($timexProgram, 'ON') === false && strpos($timexProgram, 'ERR') === false,
+        'Timex ON ERR leaked literal text after its token');
+}
+
 $before = glob(sys_get_temp_dir().'/batoco-editor-*') ?: [];
 check($bootstrapOutput === '', 'Loading the library executed conversion or emitted output');
 $catalog = editorCatalog();
-check(count($catalog['machines']) === 40, 'Expected all forty machines in the updated converter');
+check(count($catalog['machines']) === 45, 'Expected all forty-five machines in the updated converter');
 $machineIds = array_column($catalog['machines'], 'id');
-foreach (['VIC20', 'PET', 'CBM', 'PLUS4', 'C128'] as $newMachine) {
+foreach (['VIC20', 'PET', 'CBM', 'PLUS4', 'C128', 'TC2048', 'TS1500', 'TK85', 'TK90', 'TK95'] as $newMachine) {
     check(in_array($newMachine, $machineIds, true), 'Missing new machine '.$newMachine);
+}
+foreach ([
+    'TC2048' => 'tap', 'TS1500' => 'p', 'TK85' => 'p', 'TK90' => 'tap', 'TK95' => 'tap',
+] as $target => $format) {
+    $model = array_values(array_filter($catalog['machines'], fn($machine) => $machine['id'] === $target))[0];
+    $verified = in_array($target, ['TC2048', 'TS1500'], true);
+    check($model['runCoverage']['status'] === ($verified ? 'available' : 'blocked'),
+        $target.' coverage must distinguish exact models from unverified clone scaffolds');
+    check(count($model['runAdapters']) === ($target === 'TC2048' ? 4 : ($target === 'TS1500' ? 2 : 0)),
+        $target.' has an incorrect set of verified Run formats');
+    $built = build("10 LET A=6*7\n20 PRINT A\n30 STOP\n", $target, $format);
+    check(!empty($built['ok']) && !empty($built['data']), $target.' conversion failed');
+    $conditional = build(
+        "#!machine:".$target."\nLET A=6*7\nPRINT A\nSTOP\n#!end-machine:\n"
+        ."#!machine:C64\nTHIS IS INACTIVE SOURCE\n#!end-machine:\n",
+        $target, $format, ['labels' => true]
+    );
+    check(!empty($conditional['ok']) && !empty($conditional['data']),
+        $target.' line-number-free source or machine conditionals failed');
+}
+check(normalizeMachineType('TK90X') === 'TK90', 'TK90X spelling did not normalize to the TK90 target');
+foreach ([
+    'tc2048' => 16384, 'ts1500' => 8192, 'tk85' => 10240, 'tk90' => 16384, 'tk95' => 16384,
+] as $role => $bytes) {
+    check(editorRomRoleInfo($role)['bytes'] === $bytes, $role.' firmware role has the wrong exact size');
 }
 $commodoreLoads = [
     'C64' => 0x0801, 'VIC20' => 0x1001, 'PET' => 0x0401, 'CBM' => 0x0401,
@@ -150,7 +185,16 @@ foreach ($catalog['machines'] as $machine) {
             'model' => $lambdaModel, 'requiresRom' => true,
         ]], 'Lambda must advertise its distinct model for native .p and WAV');
     }
-    if (!in_array($machine['id'], ['SPECTRUM', 'C64', 'VIC20', 'PLUS4', 'PLUS3', 'ZX80', 'ZX81', 'LAMBDA1', 'LAMBDA2', 'CPC464', 'CPC664', 'CPC6128', 'BBCMICRO', 'BBCMASTER', 'ELECTRON'], true)) {
+    if ($machine['id'] === 'TIMEX') {
+        check($machine['runAdapters'] === [
+            ['emulator' => 'zx84', 'format' => 'tap', 'model' => 'ts2068', 'requiresRom' => true],
+            ['emulator' => 'zx84', 'format' => 'tzx', 'model' => 'ts2068', 'requiresRom' => true],
+            ['emulator' => 'zx84', 'format' => 'wav', 'model' => 'ts2068', 'requiresRom' => true],
+            ['emulator' => 'zx84', 'format' => 'raw', 'model' => 'ts2068', 'requiresRom' => true],
+        ], 'Timex must advertise the tested cassette and raw Run formats');
+        check($machine['runCoverage']['status'] === 'available', 'Verified Timex Run must be available');
+    }
+    if (!in_array($machine['id'], ['SPECTRUM', 'TIMEX', 'TC2048', 'TS1500', 'C64', 'VIC20', 'PLUS4', 'PLUS3', 'ZX80', 'ZX81', 'LAMBDA1', 'LAMBDA2', 'CPC464', 'CPC664', 'CPC6128', 'BBCMICRO', 'BBCMASTER', 'ELECTRON'], true)) {
         check($machine['runAdapters'] === [], 'Run adapter leaked to unsupported machine '.$machine['id']);
     }
 }

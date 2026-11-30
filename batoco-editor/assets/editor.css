@@ -154,6 +154,7 @@ h1, h2, p { margin: 0; }
 .highlight-layer, #source { position: absolute; inset: 0 auto auto 0; margin: 0; padding: 18px 20px; border: 0; font: 12px/24px var(--mono); letter-spacing: 0; tab-size: 2; white-space: pre; min-width: 100%; min-height: 100%; }
 .highlight-layer { color: var(--code); overflow: visible; pointer-events: none; }
 .syntax-error-line { display: inline-block; min-width: 100%; height: 24px; vertical-align: top; background: rgba(179, 78, 67, .10); }
+.inactive-machine-line { display: inline-block; min-width: 100%; height: 24px; vertical-align: top; opacity: .48; background: rgba(113, 132, 140, .035); }
 .syntax-panel { margin-top: 10px; padding: 12px 14px; border: 1px solid var(--line); background: var(--surface); font-size: 11px; line-height: 1.5; }
 .syntax-panel #syntaxStatus { margin: 5px 0; color: var(--ink-soft); font-weight: 600; }
 .syntax-panel[data-state="warning"] { border-left: 3px solid #c48a42; }
@@ -251,6 +252,7 @@ h1, h2, p { margin: 0; }
 .output-indicator.warning { background: #d29a45; }
 .output-indicator.busy { background: #98ad4d; animation: breathe .65s ease-in-out infinite alternate; }
 .output-body { min-height: 35px; max-height: 140px; overflow: auto; }
+.electron-cassette-status { margin: 8px 0 0; padding: 7px 9px; border-left: 2px solid #8da53d; background: #f1f5e8; color: #526d50; font-size: 10px; line-height: 1.45; }
 .empty-output { display: flex; align-items: center; gap: 9px; color: #98a49d; font-size: 10px; }
 .output-mark { color: #a0b450; font: 12px var(--mono); }
 .diagnostic-list { display: flex; flex-direction: column; gap: 7px; }

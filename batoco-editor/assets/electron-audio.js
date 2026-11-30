@@ -1,5 +1,17 @@
 /** Start Electron's silent-until-used Web Audio path from the Run click. */
 export function createElectronAudio() {
+  const volumePreferenceKey = "batoco.electron.volume";
+  let volume = 1;
+  try {
+    const savedVolume = window.localStorage.getItem(volumePreferenceKey);
+    const percent = savedVolume === null || savedVolume.trim() === "" ? NaN : Number(savedVolume);
+    if (Number.isInteger(percent) && percent >= 0 && percent <= 100) {
+      volume = percent / 100;
+    }
+  } catch {
+    // Browser privacy settings can disable local preferences. Keep the default.
+  }
+
   let context, oscillator, gain;
   let closed = false;
   let muted = false;
@@ -31,7 +43,7 @@ export function createElectronAudio() {
 
   function updateGain() {
     if (!gain || closed) return;
-    gain.gain.value = toneEnabled && !muted ? 0.18 : 0;
+    gain.gain.value = toneEnabled && !muted ? 0.18 * volume : 0;
   }
 
   return {
@@ -40,6 +52,9 @@ export function createElectronAudio() {
     },
     get message() {
       return message;
+    },
+    get volume() {
+      return volume;
     },
     setTone(enabled, nextFrequency) {
       if (!context || closed) return;
@@ -52,6 +67,16 @@ export function createElectronAudio() {
     },
     setMuted(nextMuted) {
       muted = nextMuted === true;
+      updateGain();
+    },
+    setVolume(nextVolume) {
+      if (!Number.isFinite(nextVolume)) return;
+      volume = Math.round(Math.max(0, Math.min(1, nextVolume)) * 100) / 100;
+      try {
+        window.localStorage.setItem(volumePreferenceKey, String(Math.round(volume * 100)));
+      } catch {
+        // Volume controls must still work when local storage is unavailable or full.
+      }
       updateGain();
     },
     close() {

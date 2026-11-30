@@ -42,9 +42,14 @@ controls and PCM/float WAV input are included. Both Lambda ROMs also generate
 BEEP/key-click and SOUND/MUSIC speaker toggles on F5. The optional browser audio
 output requires an explicit user gesture. Cassette recording, saving tapes and
 audible tape-monitoring are not included.
-The Spectrum-family core also contains exact TS2068/TC2068 hardware variants;
-Timex firmware roles and TAP/TZX loading are prepared but have not passed
-firmware-backed BASIC checks, so no Timex Run adapter is enabled.
+The Spectrum-family core contains TS2068/TC2068 and TC2048 hardware variants.
+TS2068 firmware-backed TAP/TZX BASIC tests passed in both PAL and NTSC modes;
+the distinct TC2048 and TS1500 models also passed their own permitted-ROM BASIC
+tests. TC2048 uses TAP/TZX and TS1500 native P images with built-in 16 KiB RAM.
+TK85, TK90X and TK95 remain download-only despite successful related-core BASIC
+diagnostics: their exact ROM mapping/hardware has not been implemented. Their
+core factories explicitly expose development scaffolds only, not Run adapters.
+No firmware images were added to the dependency closure or distributed bundle.
 VIC-20 and Plus/4 Run are enabled only for their exact PRG containers. Separate
 permitted firmware tests verify unexpanded VIC-20 output at $1001 below $1E00
 and Plus/4 BASIC 3.5 output at $1001. Their role-labelled ROMs are not
@@ -66,7 +71,7 @@ The native CDT path uses the ROM's cassette loader with instant CAS READ
 support. Test-only unmodified firmware is not included in the source, browser
 bundle or editor ZIP. See tests/CPC-ROM-TESTING.md in the repository.
 
-Rebuild from this directory with esbuild 0.28.2:
+Rebuild from this directory with esbuild (tested with 0.25.4 and 0.28.2):
 
     esbuild entry.ts --bundle --format=esm --platform=browser --minify --alias:@=./src --outfile=../../assets/emulator/zx84/cores.js
 

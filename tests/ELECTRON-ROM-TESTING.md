@@ -47,7 +47,11 @@ Run payload is byte-for-byte the downloaded `.uef`. After the Electron OS
 initializes its BASIC vectors, it types `CHAIN ""` through the emulated
 keyboard and plays the cassette's carrier, data and gap chunks through the
 Sheila cassette register and receive interrupt. It verifies real BASIC output,
-screen mode, keyboard input and RAM contention against a BASIC memory marker.
+including `BLOCK TWO PASS` from a BASIC program deliberately larger than one
+256-byte tape block. It checks sequential block numbers, the final-block flag,
+reconstruction of the exact paired `.bbc` bytes, and that the success marker is
+stored after the first block. The test also verifies screen mode, keyboard
+input and RAM contention against a BASIC memory marker.
 A BASIC tone test writes FE07 and FE06, confirms the square-wave oscillator
 reaches its requested frequency, toggles mute, and checks audio cleanup without
 changing BASIC text, keyboard input or the RAM marker.

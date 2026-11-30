@@ -41,6 +41,21 @@ export const timex2068Firmware = [
   { role: "timex2068home", key: "home", title: "TS2068/TC2068 HOME ROM", bytes: 16384 },
   { role: "timex2068exrom", key: "exrom", title: "TS2068/TC2068 EXROM", bytes: 8192 }
 ];
+export const tc2048Firmware = [
+  { role: "tc2048", key: "rom", title: "TC2048 16 KiB ROM", bytes: 16384 }
+];
+export const ts1500Firmware = [
+  { role: "ts1500", key: "rom", title: "TS1500 8 KiB ROM", bytes: 8192 }
+];
+export const tk85Firmware = [
+  { role: "tk85", key: "rom", title: "TK85 10 KiB ROM image", bytes: 10240 }
+];
+export const tk90Firmware = [
+  { role: "tk90", key: "rom", title: "TK90X 16 KiB ROM", bytes: 16384 }
+];
+export const tk95Firmware = [
+  { role: "tk95", key: "rom", title: "TK95 16 KiB ROM", bytes: 16384 }
+];
 export const lambda1Firmware = [
   { role: "lambda1", key: "rom", title: "Lambda 8300 BASIC ROM", bytes: 8192 },
   { role: "lambda1characters", key: "characters", title: "Lambda 8300 character ROM (512 bytes)", bytes: 512 }
@@ -94,6 +109,11 @@ export const firmwareProfiles = {
   ZX81: zx81Firmware,
   PLUS3: plus3Firmware,
   TIMEX: timex2068Firmware,
+  TC2048: tc2048Firmware,
+  TS1500: ts1500Firmware,
+  TK85: tk85Firmware,
+  TK90: tk90Firmware,
+  TK95: tk95Firmware,
   LAMBDA1: lambda1Firmware,
   LAMBDA2: lambda2Firmware,
   NF300: nf300Firmware

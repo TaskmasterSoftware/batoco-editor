@@ -138,6 +138,7 @@
           <div class="output-body" id="diagnostics" role="status">
             <div class="empty-output"><span class="output-mark">›_</span><span>Build messages will appear here.</span></div>
           </div>
+          <p class="electron-cassette-status" id="electronCassetteStatus" role="status" aria-live="polite" hidden></p>
         </section>
 
         <section class="panel reference-panel" id="referencePanel">
