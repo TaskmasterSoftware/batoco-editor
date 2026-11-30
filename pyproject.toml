@@ -1,0 +1,9 @@
+[project]
+name = "batoco-editor-dev"
+version = "0.1.0"
+description = "Optional development-only browser tests; the PHP editor has no Python dependency"
+requires-python = ">=3.10"
+dependencies = [
+    "playwright>=1.65.2",
+]
+

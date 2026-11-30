@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Batoco C64 BASIC runner</title>
+  <style>
+    *{box-sizing:border-box}
+    html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#142a37;color:#edf1ec;font:14px system-ui,sans-serif}
+    main{width:100%;height:100%;max-width:768px;margin:auto;padding:10px;display:grid;grid-template-rows:minmax(0,1fr) auto auto}
+    canvas{display:block;width:100%;height:100%;min-width:0;min-height:0;object-fit:contain;image-rendering:pixelated;outline-offset:2px}
+    p{line-height:1.5;margin:8px 0}a{color:#d8ef72}
+    #status{overflow-wrap:anywhere}#status[data-error]{color:#ffd19c}
+  </style>
+</head>
+<body>
+<main>
+  <canvas id="screen" width="384" height="272" tabindex="0" aria-label="Commodore 64 emulator display"></canvas>
+  <p id="status" role="status">Waiting for user-provided C64 firmware…</p>
+  <p>Click the screen to type. Escape closes the emulator. C64 BASIC PRG support only;
+  SID audio and disk drives are not implemented.
+  <a href="../../../third-party/c64js/LICENSE.MD" target="_blank" rel="noreferrer">MIT licence</a>.</p>
+</main>
+<script src="../../../third-party/c64js/ram.js"></script>
+<script src="../../../third-party/c64js/rom.js"></script>
+<script src="../../../third-party/c64js/cpu-memory-manager.js"></script>
+<script src="../../../third-party/c64js/vic-memory-manager.js"></script>
+<script src="../../../third-party/c64js/cia-6526-1.js"></script>
+<script src="../../../third-party/c64js/cia-6526-2.js"></script>
+<script src="../../../third-party/c64js/io.js"></script>
+<script src="../../../third-party/c64js/cpu-6510.js"></script>
+<script src="../../../third-party/c64js/vic-ii-6569.js"></script>
+<script src="../../../third-party/c64js/keyboard.js"></script>
+<script src="runner.js"></script>
+</body>
+</html>

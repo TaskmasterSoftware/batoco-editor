@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Batoco local BASIC runner</title>
+  <style>
+    html,body{margin:0;background:#142a37;color:#edf1ec;font:14px system-ui,sans-serif}
+    main{max-width:768px;margin:auto;padding:10px}
+    canvas{display:block;max-width:100%;height:auto;margin:auto;image-rendering:pixelated;outline-offset:2px}
+    p{line-height:1.5;margin:8px 0}a{color:#d8ef72}#status[data-error],#soundHelp[data-error]{color:#ffd19c}
+    #timexModes{display:none;gap:8px;flex-wrap:wrap;margin:12px 0}
+    #timexModes[aria-hidden="false"]{display:flex}
+    #cpcAudioControls[hidden]{display:none}
+    #lambdaCassette[hidden]{display:none}
+    #lambdaCassette{margin:12px 0;border:1px solid #62777e;padding:10px}
+    #lambdaCassette .transport{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+    #lambdaCassette input{display:block;margin-top:6px;max-width:100%}
+    #lambdaCassette progress{width:100%;accent-color:#d8ef72}
+    #lambdaCassette output{display:block;overflow-wrap:anywhere}
+    #lambdaCassette [data-error]{color:#ffd19c}
+    #lambdaAudioControls[hidden]{display:none}
+    #lambdaAudioControls{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:8px 0;border:1px solid #62777e;padding:10px}
+    #lambdaVolume{width:min(220px,45vw);accent-color:#d8ef72}
+    button:disabled{opacity:.5;cursor:default}
+    #cpcAudioControls{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:8px 0}
+    #soundVolume{width:min(220px,45vw);accent-color:#d8ef72}
+    button{padding:8px 12px;border:1px solid #d8ef72;background:#203d4b;color:#edf1ec;cursor:pointer}
+    button:focus-visible,canvas:focus-visible,input:focus-visible{outline:2px solid #d8ef72;outline-offset:2px}
+  </style>
+</head>
+<body><main>
+  <canvas id="screen" tabindex="0" aria-label="Local BASIC emulator display"></canvas>
+  <p id="status" role="status">Waiting for user-provided firmware…</p>
+  <fieldset id="lambdaAudioControls" hidden>
+    <legend>Lambda speaker</legend>
+    <button id="lambdaSoundToggle" type="button" aria-pressed="false">Enable sound</button>
+    <label for="lambdaVolume">Volume</label>
+    <input id="lambdaVolume" type="range" min="0" max="100" step="1" value="60" aria-valuetext="60%">
+    <output id="lambdaVolumeValue" for="lambdaVolume" aria-live="polite">60%</output>
+    <span id="lambdaSoundHelp">Sound is off until you enable it.</span>
+  </fieldset>
+  <fieldset id="lambdaCassette" hidden>
+    <legend>Lambda cassette · WAV</legend>
+    <label>Import a Lambda WAV recording
+      <input type="file" accept=".wav,audio/wav,audio/x-wav" aria-label="Import Lambda WAV cassette">
+    </label>
+    <div class="transport">
+      <button type="button" data-tape="load">Reset &amp; LOAD</button>
+      <button type="button" data-tape="play" aria-pressed="false">Play</button>
+      <button type="button" data-tape="rewind">Rewind</button>
+      <button type="button" data-tape="eject">Eject</button>
+    </div>
+    <progress value="0" max="1" aria-label="Cassette playback position"></progress>
+    <output>No cassette mounted</output>
+    <p role="status">Import a WAV to load it through the Lambda ROM. No recording is uploaded to the server.</p>
+    <p>Reset &amp; LOAD clears emulator memory, not your source in the editor.
+      Playback feeds cassette input silently; speaker sound and recording are not included.
+      Uncompressed mono/stereo WAV, maximum 32 MiB and 20 minutes.</p>
+  </fieldset>
+  <div id="cpcAudioControls" hidden>
+    <button id="soundToggle" type="button" aria-pressed="false" aria-label="Enable CPC sound" aria-describedby="soundHelp">Sound off</button>
+    <label for="soundVolume">CPC sound volume</label>
+    <input id="soundVolume" type="range" min="0" max="100" step="1" value="70" aria-valuetext="70%">
+    <output id="soundVolumeValue" for="soundVolume" aria-live="polite">70%</output>
+  </div>
+  <div id="timexModes" aria-hidden="true" aria-label="Timex television standard">
+    <button type="button" data-locale="uk">Start PAL · TC2068</button>
+    <button type="button" data-locale="us">Start NTSC · TS2068</button>
+  </div>
+  <p>Click the screen to type. Escape closes the emulator. <span id="soundHelp" role="status">Sound is off until enabled by this machine.</span>
+    <a href="../../../third-party/zx84/NOTICE.md" target="_blank" rel="noreferrer">Licences and source information</a>.</p>
+</main><script type="module" src="./runner.js"></script></body>
+</html>
