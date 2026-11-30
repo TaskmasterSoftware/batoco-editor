@@ -38,8 +38,10 @@ See tests/LAMBDA-ROM-TESTING.md in the source repository.
 Batoco's Lambda cassette input reuses the bundled RIFF/WAVE reader and presents
 sample-timed levels on FE bit 7. Both supplied ROMs decode WAV recordings using
 their own LOAD routines, without fast traps or memory injection. Cassette
-controls and silent PCM/float WAV input are included; audible monitoring,
-recording and saving tapes are not.
+controls and PCM/float WAV input are included. Both Lambda ROMs also generate
+BEEP/key-click and SOUND/MUSIC speaker toggles on F5. The optional browser audio
+output requires an explicit user gesture. Cassette recording, saving tapes and
+audible tape-monitoring are not included.
 The Spectrum-family core also contains exact TS2068/TC2068 hardware variants;
 Timex firmware roles and TAP/TZX loading are prepared but have not passed
 firmware-backed BASIC checks, so no Timex Run adapter is enabled.

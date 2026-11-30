@@ -6,6 +6,7 @@ Run with separately supplied firmware:
 python3 tests/lambda-run.py /path/to/lambda8300.rom /path/to/lambda8300characterset.bin
 python3 tests/lambda-colour-run.py /path/to/lambda8300colour.rom /path/to/lambda8300characterset.bin
 python3 tests/lambda-cassette.py /path/to/lambda8300.rom /path/to/lambda8300colour.rom /path/to/lambda8300characterset.bin
+python3 tests/lambda-sound.py /path/to/lambda8300.rom /path/to/lambda8300colour.rom /path/to/lambda8300characterset.bin
 node tests/lambda-cassette-formats.mjs
 ```
 
@@ -46,7 +47,7 @@ redistributed firmware.
 This is a BASIC-oriented implementation, not a cycle-perfect
 Lambda or a claim of game compatibility. It renders the fixed display once
 per emulated frame. High-resolution tricks, printer character-ROM readback,
-sound, cartridge hardware and cassette recording are not implemented.
+cartridge hardware and cassette recording are not implemented.
 Only native Lambda `.p` memory images are accepted; ZX81 programs are not
 silently treated as Lambda programs. NF300 remains unchanged.
 
@@ -98,7 +99,26 @@ The format test covers 20 combinations of PCM/float, mono/stereo and sample
 rate, plus silent/invalid/truncated WAV rejection, EOF and disposal.
 
 WAV input is limited to uncompressed PCM (8/16/24/32-bit) or float32,
-mono/stereo, 8–192 kHz, 32 MiB and 20 minutes. Stereo is averaged. It is silent
-cassette input only, not SAVE, recording or speaker/tape-monitor sound.
+mono/stereo, 8–192 kHz, 32 MiB and 20 minutes. Stereo is averaged. Cassette
+input does not provide audible tape-monitor sound, SAVE or recording. The
+independent Lambda speaker is implemented below.
 Noisy recordings, ZX81 tape conversion, turbo loaders and other containers
 are not certified by these native Lambda tests.
+
+## Built-in speaker
+
+The Lambda ROM toggles its built-in speaker on reads from low I/O port $F5.
+Both supplied monochrome and colour ROMs have this same timed toggle loop.
+The emulator records the line transitions at CPU time and mixes them through
+ZX84's audio ring buffer and DC-blocked beeper path. BASIC `SOUND` and
+`MUSIC` therefore remain ordinary unmodified ROM code; there are no BASIC
+command traps. The ROM's BEEP/NOBEEP flags control keyboard clicks without
+disabling explicit SOUND/MUSIC tones.
+
+`tests/lambda-sound.py` runs the actual ROMs and confirms `SOUND 20,10`,
+`MUSIC "C4D4E4"`, BEEP-enabled keyboard clicks and NOBEEP-suppressed clicks
+through observed speaker-port transitions. It exercises the browser audio
+control on both models: silent by default, explicit sound enable, volume,
+mute/re-enable and iframe teardown. AudioContext creation is initiated only
+by the user control; browser autoplay is not bypassed. It does not certify
+analog amplifier response or a specific physical Lambda loudness/frequency.

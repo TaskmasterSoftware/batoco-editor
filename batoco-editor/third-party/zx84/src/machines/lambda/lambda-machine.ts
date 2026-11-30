@@ -1,11 +1,14 @@
 import { Z80 } from '@/cores/z80.ts';
 import { Zx8xKeyboard } from '@/machines/zx8x/keyboard.ts';
 import { LambdaCassette } from './cassette.ts';
+import { Audio } from '@/audio.ts';
+import { AudioMixer } from '@/machines/shared/audio-mixer.ts';
 
 const DFILE = 0x407d;
 const PROGRAM = 0x4396;
 const WIDTH = 320;
 const HEIGHT = 240;
+const LAMBDA_CPU_HZ = 3_250_000;
 const CHARS = '           " $  ()><=+-*/;,.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 // Conventional Lambda colour-module order: B, G, R (not Spectrum's B,R,G).
 const PALETTE = [0xff000000, 0xffff0000, 0xff00ff00, 0xffffff00,
@@ -23,6 +26,8 @@ export class LambdaMachine {
   readonly cpu = new Z80();
   readonly keyboard = new Zx8xKeyboard();
   readonly cassette = new LambdaCassette();
+  audio = new Audio();
+  private readonly mixer = new AudioMixer(LAMBDA_CPU_HZ);
   readonly ram = new Uint8Array(0x4000);
   private rom = new Uint8Array(8192);
   private characters = new Uint8Array(512);
@@ -37,6 +42,10 @@ export class LambdaMachine {
   private characterLine = 0;
   private characterCode = 0;
   private tapeHeaderSeen = false;
+  private speakerBit = 0;
+  private speakerToggles = 0;
+  private audioEnabled = false;
+  private lastAudioT = 0;
   cassetteLoadCount = 0;
   readonly frameWidth = WIDTH;
   readonly frameHeight = HEIGHT;
@@ -79,10 +88,17 @@ export class LambdaMachine {
         }
       }
     };
-    this.cpu.portInHandler = port => (port & 0xff) === 0xf6
-      ? this.characters[this.characterCode * 8 + this.characterLine]
-      : 0x60 | this.keyboard.read(port >>> 8) |
-        ((port & 0xff) === 0xfe ? this.cassette.level(this.cpu.tStates) << 7 : 0);
+    this.cpu.portInHandler = port => {
+      const low = port & 0xff;
+      if (low === 0xf5) {
+        this.syncAudio(this.cpu.tStates);
+        this.speakerBit ^= 1;
+        this.speakerToggles++;
+      }
+      if (low === 0xf6) return this.characters[this.characterCode * 8 + this.characterLine];
+      return 0x60 | this.keyboard.read(port >>> 8) |
+        (low === 0xfe ? this.cassette.level(this.cpu.tStates) << 7 : 0);
+    };
     this.cpu.portOutHandler = (port, value) => {
       if ((port & 0xff) === 0xf5) this.characterLine = value & 7;
       if ((port & 0xff) === 0xf6) this.characterCode = value & 63;
@@ -132,6 +148,10 @@ export class LambdaMachine {
     this.colourEnabled = false;
     this.characterLine = 0;
     this.characterCode = 0;
+    this.speakerBit = 0;
+    this.speakerToggles = 0;
+    this.lastAudioT = this.cpu.tStates;
+    this.mixer.reset();
     this.words.fill(0xff000000);
   }
 
@@ -171,6 +191,42 @@ export class LambdaMachine {
     this.cassetteLoadCount = 0;
   }
 
+  async startAudio(volume = 0.6): Promise<void> {
+    if (this.disposed) throw new Error('The Lambda emulator has been closed.');
+    if (typeof AudioContext === 'undefined') throw new Error('This browser does not provide audio output.');
+    this.audio.setVolume(0);
+    try {
+      await this.audio.init();
+      if (this.disposed) throw new Error('The Lambda emulator has been closed.');
+      if (this.audio.ctx?.state !== 'running') throw new Error('The browser has not allowed audio playback.');
+      this.mixer.init(this.audio.sampleRate);
+      this.mixer.reset();
+      this.lastAudioT = this.cpu.tStates;
+      this.audioEnabled = true;
+      this.audio.setVolume(volume);
+    } catch (error) {
+      this.audioEnabled = false;
+      this.audio.setVolume(0);
+      this.audio.destroy();
+      if (!this.disposed) this.audio = new Audio();
+      throw error;
+    }
+  }
+
+  setAudioVolume(volume: number): void { this.audio.setVolume(volume); }
+  get audioActive(): boolean { return this.audioEnabled; }
+  get speakerToggleCount(): number { return this.speakerToggles; }
+
+  private syncAudio(tStates: number): void {
+    const elapsed = tStates - this.lastAudioT;
+    if (elapsed <= 0) return;
+    if (this.audioEnabled) {
+      this.mixer.accumulate(this.speakerBit, elapsed);
+      this.mixer.generateSamples(this.audio, null, false);
+    }
+    this.lastAudioT = tStates;
+  }
+
   tick(): void {
     if (this.disposed) return;
     for (let line = 0; line < 312; line++) {
@@ -180,6 +236,7 @@ export class LambdaMachine {
         this.fetching = true;
         this.cpu.step();
         this.fetching = false;
+        this.syncAudio(this.cpu.tStates);
         if (this.cpu.iff1 && !this.cpu.eiDelay && ((this.cpu.r - 1) & 0x40) === 0) {
           this.cpu.interrupt();
         }
@@ -221,5 +278,11 @@ export class LambdaMachine {
 
   framePixels(): Uint8Array { return this.pixels; }
   private get initialAddress(): number { return this.colour ? 0x0f63 : 0x04c0; }
-  destroy(): void { this.disposed = true; this.keyboard.reset(); this.cassette.eject(); }
+  destroy(): void {
+    this.disposed = true;
+    this.keyboard.reset();
+    this.cassette.eject();
+    this.audioEnabled = false;
+    this.audio.destroy();
+  }
 }

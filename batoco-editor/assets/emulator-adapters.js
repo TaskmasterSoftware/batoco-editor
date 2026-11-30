@@ -203,7 +203,7 @@ const adapters = {
     model: "lambda8300",
     title: "Lambda 8300",
     firmware: lambda1Firmware,
-    instructions: "Monochrome Lambda with 16 KiB RAM. Supply the BASIC and 512-byte character ROMs. RUN is typed automatically. The cassette panel can load native Lambda WAV recordings through the ROM. No sound or colour.",
+    instructions: "Monochrome Lambda with 16 KiB RAM. Supply the BASIC and 512-byte character ROMs. RUN is typed automatically. BEEP/key-clicks and SOUND/MUSIC use the Lambda speaker; enable audio explicitly. The cassette panel loads native Lambda WAV recordings through the ROM.",
     run: options => runLocalMachine({ ...options, id: "LAMBDA1", title: "Lambda 8300" })
   },
   "LAMBDA2:p": {
@@ -211,7 +211,7 @@ const adapters = {
     model: "lambda8300colour",
     title: "Lambda 8300 Colour",
     firmware: lambda2Firmware,
-    instructions: "Colour Lambda with 16 KiB RAM. Supply the colour BASIC ROM and 512-byte character ROM. INK, PAPER and BORDER are supported; RUN is typed automatically. The cassette panel supports native Lambda WAV input. No sound.",
+    instructions: "Colour Lambda with 16 KiB RAM. Supply the colour BASIC ROM and 512-byte character ROM. INK, PAPER, BORDER and ROM-driven speaker sounds are supported; RUN is typed automatically. Enable audio explicitly. The cassette panel supports native Lambda WAV input.",
     run: options => runLocalMachine({ ...options, id: "LAMBDA2", title: "Lambda 8300 Colour" })
   },
   "ZX81:p": {
@@ -228,7 +228,7 @@ for (const id of ["LAMBDA1", "LAMBDA2"]) {
   adapters[`${id}:wav`] = {
     ...adapters[`${id}:p`],
     run: options => runLocalMachine({ ...options, id, title: adapters[`${id}:p`].title, format: "wav" }),
-    instructions: "The generated WAV loads through the Lambda ROM's LOAD routine, then RUN is typed automatically. This takes real cassette time. Pause, rewind or import another native Lambda WAV in the cassette panel. No audible tape/speaker sound or recording."
+    instructions: "The generated WAV loads through the Lambda ROM's LOAD routine, then RUN is typed automatically. This takes real cassette time. Pause, rewind or import another native Lambda WAV in the cassette panel. Enable speaker audio explicitly. Cassette recording and tape-monitor sound are not included."
   };
 }
 

@@ -11,6 +11,7 @@ import { Zx8xMachine } from "@/machines/zx8x/zx8x-machine.ts";
 import { Spectrum } from "@/machines/spectrum/spectrum.ts";
 import { CpcMachine } from "@/machines/cpc/cpc-machine.ts";
 export { LambdaMachine } from "@/machines/lambda/lambda-machine.ts";
+export { AudioMixer } from "@/machines/shared/audio-mixer.ts";
 export { createBlankDisk, DISK_FORMATS, serializeDSK } from "@/media/floppy/dsk.ts";
 
 const factories = {

@@ -9,6 +9,11 @@ const soundToggle = document.querySelector("#soundToggle");
 const soundHelp = document.querySelector("#soundHelp");
 const soundVolume = document.querySelector("#soundVolume");
 const soundVolumeValue = document.querySelector("#soundVolumeValue");
+const lambdaAudioControls = document.querySelector("#lambdaAudioControls");
+const lambdaSoundToggle = document.querySelector("#lambdaSoundToggle");
+const lambdaVolume = document.querySelector("#lambdaVolume");
+const lambdaVolumeValue = document.querySelector("#lambdaVolumeValue");
+const lambdaSoundHelp = document.querySelector("#lambdaSoundHelp");
 const controller = new AbortController();
 let instance, timer, channel, id, request;
 let frames = 0;
@@ -17,7 +22,9 @@ let lambdaTape;
 let audioDriverActive = false;
 let audioStartPromise = null;
 let soundEnabled = false;
+let lambdaSoundEnabled = false;
 const cpc = () => ["CPC464", "CPC664", "CPC6128"].includes(id);
+const lambda = () => id === "LAMBDA1" || id === "LAMBDA2";
 const send = (type, extra = {}) => parent.postMessage({ type, channel, ...extra }, location.origin);
 const dispose = () => {
   controller.abort();
@@ -68,14 +75,14 @@ soundToggle.addEventListener("click", async () => {
   if (audioDriverActive) {
     updateSoundToggle(!soundEnabled);
     machine.audio.setVolume(soundEnabled ? Number(soundVolume.value) / 100 : 0);
-    status.textContent = soundEnabled
+    soundHelp.textContent = soundEnabled
       ? "CPC sound is on. Click Sound on to mute it."
       : "CPC sound is muted. Click Sound off to enable it.";
     return;
   }
   if (typeof AudioContext === "undefined") {
-    status.textContent = "This browser does not provide audio output.";
-    status.dataset.error = "";
+    soundHelp.textContent = "This browser does not provide audio output.";
+    soundHelp.dataset.error = "";
     soundToggle.disabled = true;
     return;
   }
@@ -84,20 +91,83 @@ soundToggle.addEventListener("click", async () => {
   const current = instance;
   // AudioContext initialization must not make sound audible before this
   // explicit user gesture has completed.
-  machine.audio.setVolume(0);
-  audioStartPromise = machine.start();
   try {
+    machine.audio.setVolume(0);
+    audioStartPromise = machine.start();
     await audioStartPromise;
     if (controller.signal.aborted || instance !== current) return;
+    if (machine.audio.ctx?.state !== "running") {
+      throw new Error("The browser has not allowed audio playback.");
+    }
     machine.audio.setVolume(Number(soundVolume.value) / 100);
     soundToggle.disabled = false;
     updateSoundToggle(true);
-    status.textContent = "CPC sound is on. Click Sound on to mute it.";
+    delete soundHelp.dataset.error;
+    soundHelp.textContent = "CPC sound is on. Click Sound on to mute it.";
   } catch (error) {
+    if (controller.signal.aborted || instance !== current) return;
+    // start() leaves the core's starting flag set on rejection. Stop only
+    // its frame driver and discard partial audio, not the emulated program.
+    machine.stop();
+    machine.audio.setVolume(0);
+    machine.audio.destroy();
     audioDriverActive = false;
-    status.textContent = `CPC sound could not be started: ${error.message}`;
-    status.dataset.error = "";
-    soundToggle.disabled = true;
+    updateSoundToggle(false);
+    soundHelp.textContent = `CPC sound could not be started: ${error?.message || String(error)} Click Retry sound to try again.`;
+    soundHelp.dataset.error = "";
+    soundToggle.textContent = "Retry sound";
+    soundToggle.setAttribute("aria-label", "Retry CPC sound");
+    soundToggle.disabled = false;
+  } finally {
+    audioStartPromise = null;
+  }
+});
+const lambdaVolumeKey = "batoco.lambda.volume";
+try {
+  const saved = localStorage.getItem(lambdaVolumeKey);
+  if (saved !== null && /^\d{1,3}$/.test(saved) && Number(saved) <= 100) lambdaVolume.value = saved;
+} catch {}
+function applyLambdaVolume() {
+  const volume = Number(lambdaVolume.value) / 100;
+  lambdaVolumeValue.value = `${lambdaVolume.value}%`;
+  lambdaVolume.setAttribute("aria-valuetext", `${lambdaVolume.value}%`);
+  if (instance?.machine.audioActive) instance.machine.setAudioVolume(lambdaSoundEnabled ? volume : 0);
+}
+lambdaVolume.addEventListener("input", () => {
+  applyLambdaVolume();
+  try { localStorage.setItem(lambdaVolumeKey, lambdaVolume.value); } catch {}
+});
+lambdaSoundToggle.addEventListener("click", async () => {
+  if (!lambda() || controller.signal.aborted || !instance || lambdaSoundToggle.disabled) return;
+  const machine = instance.machine;
+  if (machine.audioActive && machine.audio.ctx?.state === "running") {
+    lambdaSoundEnabled = !lambdaSoundEnabled;
+    machine.setAudioVolume(lambdaSoundEnabled ? Number(lambdaVolume.value) / 100 : 0);
+    lambdaSoundToggle.setAttribute("aria-pressed", String(lambdaSoundEnabled));
+    lambdaSoundToggle.textContent = lambdaSoundEnabled ? "Sound on · mute" : "Sound off · enable";
+    lambdaSoundHelp.textContent = lambdaSoundEnabled
+      ? "Lambda speaker is on. Click to mute."
+      : "Lambda speaker is muted. Click to enable.";
+    return;
+  }
+  lambdaSoundToggle.disabled = true;
+  lambdaSoundHelp.textContent = "Starting browser audio…";
+  try {
+    await machine.startAudio(Number(lambdaVolume.value) / 100);
+    if (controller.signal.aborted || instance?.machine !== machine) return;
+    lambdaSoundEnabled = true;
+    lambdaSoundToggle.setAttribute("aria-pressed", "true");
+    lambdaSoundToggle.textContent = "Sound on · mute";
+    lambdaSoundHelp.textContent = "Lambda speaker is on. Click to mute.";
+    delete lambdaSoundHelp.dataset.error;
+  } catch (error) {
+    lambdaSoundEnabled = false;
+    lambdaSoundToggle.setAttribute("aria-pressed", "false");
+    lambdaSoundToggle.textContent = "Retry sound";
+    lambdaSoundHelp.textContent = `Lambda sound could not be started: ${error?.message || String(error)} Click Retry sound to try again.`;
+    lambdaSoundHelp.dataset.error = "";
+  } finally {
+    if (!controller.signal.aborted) lambdaSoundToggle.disabled = false;
   }
 });
 const hostKey = event => ({
@@ -217,6 +287,13 @@ async function startMachine(locale = "uk") {
     });
     canvas.setAttribute("aria-label", `${String(request.title)} emulator display`);
     if (id === "LAMBDA1" || id === "LAMBDA2") {
+      lambdaAudioControls.hidden = false;
+      lambdaSoundToggle.disabled = false;
+      lambdaSoundToggle.setAttribute("aria-pressed", "false");
+      lambdaSoundToggle.textContent = "Enable sound";
+      lambdaSoundHelp.textContent = "Sound is off until you enable it.";
+      lambdaSoundEnabled = false;
+      applyLambdaVolume();
       lambdaTape = createLambdaCassettePanel(instance.machine, controller.signal,
         text => { status.textContent = text; });
     }

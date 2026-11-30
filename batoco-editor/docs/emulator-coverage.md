@@ -11,8 +11,8 @@
 | Spectrum +3 | +3DOS BASIC, wrapped in a native disk for Run | ZX84, MIT plus included dependency notices | Four matching 16 KiB pages: editor, syntax, +3DOS, 48K BASIC |
 | ZX80 | Native `.o` at $4000 | ZX84, MIT plus included dependency notices | Matching 4 KiB ZX80 BASIC ROM; 16 KiB RAM pack |
 | ZX81 | Native `.p` at $4009 | ZX84, MIT plus included dependency notices | Matching 8 KiB ZX81 BASIC ROM; 16 KiB RAM pack |
-| Lambda 8300 monochrome | Native Lambda `.p` or WAV through ROM LOAD | Distinct Lambda implementation using ZX84's Z80 and physical keyboard matrix | 8 KiB Lambda BASIC ROM and separate 512-byte character ROM; 16 KiB RAM expansion |
-| Lambda 8300 Colour | Native Lambda `.p` or WAV through ROM LOAD, 16 KiB RAM plus 1 KiB colour RAM | Separate colour model in the Lambda implementation | 8 KiB colour BASIC ROM and separate 512-byte character ROM |
+| Lambda 8300 monochrome | Native Lambda `.p` or WAV through ROM LOAD; speaker BEEP/SOUND/MUSIC | Distinct Lambda implementation using ZX84's Z80 and physical keyboard matrix | 8 KiB Lambda BASIC ROM and separate 512-byte character ROM; 16 KiB RAM expansion |
+| Lambda 8300 Colour | Native Lambda `.p` or WAV through ROM LOAD; speaker BEEP/SOUND/MUSIC; 1 KiB colour RAM | Separate colour model in the Lambda implementation | 8 KiB colour BASIC ROM and separate 512-byte character ROM |
 | CPC464 | CDT cassette, BASIC 1.0, 64 KiB | ZX84, MIT plus included dependency notices | Separate matching 16 KiB OS and BASIC 1.0 |
 | CPC664 | CDT cassette and DSK disk, BASIC 1.1, 64 KiB | ZX84, MIT plus included dependency notices | Separate matching 16 KiB OS, BASIC 1.1 and AMSDOS |
 | CPC6128 | CDT cassette and DSK disk, BASIC 1.1, 128 KiB | ZX84, MIT plus included dependency notices | Separate matching 16 KiB OS, BASIC 1.1 and AMSDOS |
@@ -128,8 +128,8 @@ resolution, **not** BASIC compatibility or a completed Run integration.
 | 2 | ZX80 | `.o` at $4000, 16 KiB RAM pack, ROM `RUN` keyboard start and real BATOCO BASIC output verified |
 | 2 | ZX81 | `.p` at $4009, 16 KiB RAM pack, ROM `RUN` keyboard start and real BATOCO BASIC output verified |
 | 3 | TIMEX | Exact TS2068/TC2068 core, PAL/NTSC selection, 24 KiB HOME/EXROM roles and TAP/TZX loader are prepared. Run remains disabled until matching permitted ROMs verify BATOCO Timex BASIC, including supported extensions. |
-| 3 | LAMBDA1 | Monochrome `.p` and WAV Run verified with real user-supplied ROMs and calculated BASIC output. WAV cassette input uses the ROM LOAD routine; import and transport controls are available. No audible sound or recording. |
-| 3 | LAMBDA2 | Colour `.p` and WAV Run verified with real user-supplied ROMs. Native cassette LOAD, calculated output, loops, INPUT and all eight INK/PAPER colours and BORDER are tested. No audible sound, recording or general game compatibility. |
+| 3 | LAMBDA1 | Monochrome `.p` and WAV Run verified with real user-supplied ROMs and calculated BASIC output. Native ROM LOAD and speaker BEEP/NOBEEP key-clicks, SOUND and MUSIC all produce F5 speaker transitions. Audio is enabled by user gesture with volume/mute controls. |
+| 3 | LAMBDA2 | Colour `.p` and WAV Run verified with real user-supplied ROMs. Native cassette LOAD, speaker BEEP/NOBEEP key-clicks, SOUND/MUSIC, calculated output, loops, INPUT and all eight INK/PAPER colours and BORDER are tested. |
 | 3 | NF300 | Separate firmware role and .p loader scaffold exist; exact hardware and READ/DATA/RESTORE execution remain unverified. Do not treat ZX81 or Lambda firmware as equivalent. |
 | 4 | Spectrum Next | Resolve converter output first: NEXT currently uses ZX81 token tables, so it is not valid Next BASIC |
 
@@ -188,7 +188,7 @@ accounted for so each character receives its own INK/PAPER rather than the
 previous cell's colour. BORDER, calculations, loops, INPUT and all eight
 ink/paper colours are tested against actual framebuffer pixels. The palette
 uses conventional full-intensity B,G,R bit order, not calibrated analogue
-hardware colours. Rendering is frame-based, not raster/cycle-perfect; sound,
+hardware colours. Rendering is frame-based, not raster/cycle-perfect; cassette
 recording and arbitrary ZX81/Lambda game compatibility are not claimed.
 
 Both Lambda models have sample-timed WAV cassette input at the FE port's bit 7.
@@ -204,6 +204,13 @@ malformed files fail explicitly without replacing the previous tape. Testing
 covers generated native Lambda WAVs and inverted recording polarity on both
 models. This does not certify arbitrary noisy recordings, ZX81 tape conversion,
 turbo loaders, TZX/TAP import, SAVE, microphone capture or tape-monitor audio.
+
+Both ROMs toggle the built-in speaker on reads from low port $F5. Edges are
+timed against the 3.25 MHz CPU and mixed through ZX84's audio ring buffer and
+DC-blocked beeper path. No BASIC commands are trapped: SOUND, MUSIC and
+BEEP/NOBEEP keyboard clicks run in the supplied ROM. The `Lambda speaker`
+control starts audio only after a user gesture; it has volume and mute controls.
+There is no cassette recording or audible tape-monitor signal.
 
 NF300 retains an unverified ZX81-based development scaffold; its
 READ/DATA/RESTORE and Run remain unverified/disabled.

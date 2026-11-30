@@ -34,8 +34,8 @@ Monochrome Lambda 8300 Run uses two separate user-supplied images under lambda1/
 Direct copies named lambda8300.rom and lambda8300characterset.bin also work.
 The character ROM is not part of the BASIC ROM. Both remain excluded from
 downloads. Run uses a 16 KiB RAM expansion and native Lambda .p programs.
-No colour, sound or arbitrary ZX81 game compatibility is
-claimed for monochrome Lambda.
+No colour output or arbitrary ZX81 game compatibility is claimed for
+monochrome Lambda.
 
 Lambda 8300 Colour Run uses two images under lambda2/:
   rom.rom or basic.rom - 8,192-byte colour BASIC ROM
@@ -43,15 +43,17 @@ Lambda 8300 Colour Run uses two images under lambda2/:
 Direct copies named lambda8300colour.rom and lambda8300characterset.bin work.
 Use the colour BASIC ROM, not the monochrome ROM. Character data can be the
 same image but is selected and stored separately for each machine.
-INK, PAPER and BORDER support eight conventional RGB colours. Sound and
-arbitrary game compatibility are not implemented.
+INK, PAPER and BORDER support eight conventional RGB colours. The native
+speaker supports BEEP/NOBEEP key-click control and SOUND/MUSIC.
+Arbitrary game compatibility is not implemented.
 All firmware remains excluded from Git and the download. NF300 is unverified.
 
-Both Lambda models support silent WAV cassette input through their own ROM
-LOAD routines. Native P images still load directly. The cassette panel supports
+Both Lambda models support WAV cassette input through their own ROM LOAD
+routines. Native P images still load directly. The cassette panel supports
 import, play/pause, rewind, eject and Reset & LOAD (clears only emulator memory).
 No extra cassette ROM is required. WAV files stay in browser memory; saving or
-recording tapes and audible tape/speaker output are not included.
+recording tapes and audible tape-monitor output are not included. Lambda BASIC
+speaker sounds are separate and require explicit browser audio enablement.
 
 No ROM images are supplied with Batoco Editor.
 Only store ROMs you have permission to use.

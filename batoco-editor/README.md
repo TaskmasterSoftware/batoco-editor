@@ -91,23 +91,29 @@ php -S 127.0.0.1:5000 -t batoco-editor
   with a separate 8 KiB BASIC ROM and 512-byte character ROM under `roms/lambda1/`.
   Native Lambda `.p` programs run with 16 KiB RAM; `RUN` is typed in full.
   Calculations, FOR/NEXT loops and keyboard INPUT were tested with the supplied
-  Lambda firmware. Sound, colour and arbitrary ZX81 games
-  are not supported in the monochrome model.
+  Lambda firmware. Colour output and arbitrary ZX81 game compatibility are
+  not supported in the monochrome model.
   **Lambda 8300 Colour** has its own verified Run option with separate colour
   BASIC and character ROM roles in `roms/lambda2/`. It supports INK, PAPER and
   BORDER with eight conventional RGB colours; this is not an analogue palette
-  calibration. Sound and general game compatibility remain
-  unsupported. NF300 Run remains disabled.
+  calibration. General game compatibility remains unsupported.
+  NF300 Run remains disabled.
   Both Lambda models also support **WAV cassette input through their real ROM
   LOAD routines**. Choose WAV output and Run to play the generated cassette
   and type RUN after loading. The cassette panel can import local native Lambda
   WAV recordings, play/pause, rewind and eject. **Reset & LOAD** clears only
   emulator memory and types `LOAD ""`; it does not change your editor source.
-  Imported tapes load without an automatic RUN. Cassette input is silent:
-  speaker/tape-monitor audio, recording and saving tapes are not implemented.
+  Imported tapes load without an automatic RUN. Cassette tape-monitor audio,
+  recording and saving tapes are not implemented; Lambda speaker output is
+  separate and described below.
   WAV import accepts uncompressed mono/stereo PCM (8/16/24/32-bit) or 32-bit
   float, 8–192 kHz, up to 32 MiB and 20 minutes. Recordings remain in browser
   memory and are not uploaded. Loading uses real cassette time, not a fast trap.
+  Both models also emulate the ROM-driven built-in speaker. The `BEEP` and
+  `NOBEEP` commands control keyboard clicks; `SOUND` and `MUSIC` play through
+  the same speaker. Enable sound with the emulator's **Lambda speaker** control;
+  audio is off at startup, volume is adjustable, and sound is local to the
+  browser. This does not add sound to cassette recordings or tape monitoring.
   PET BASIC 2 and PET/CBM BASIC 4 remain download-only: neither the VICE
   firmware-containing source tree nor the Masswerk browser candidate has
   established offline redistribution and firmware terms for this editor.
